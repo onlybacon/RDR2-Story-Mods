@@ -1,0 +1,52 @@
+# RDR2 Story Mode Mods
+
+Small ScriptHookRDR2 mods for **Red Dead Redemption 2 story mode**, built to run on Linux/Proton as well as Windows.
+Written with the help of Claude (Anthropic); designed and tested by me.
+
+> **Story mode only.** Don't use mods in Red Dead Online.
+
+| Folder | What it is |
+|---|---|
+| [AutoHealthCure](AutoHealthCure/) | Automatically uses your best health cure, stamina tonic (bitters) or snake oil when a bar runs low |
+| [KnockoutNotDeath](KnockoutNotDeath/) | Black out instead of dying: lose some cash, wake up with some health, keep what's on your horse |
+| [HorseAutopilot-Preset](HorseAutopilot-Preset/) | My settings for *Horse Autopilot* by another author (the mod itself is on Nexus) |
+
+## Requirements
+
+- [Script Hook RDR2](http://www.dev-c.com/rdr2/scripthookrdr2/) by Alexander Blade
+- An ASI loader (`version.dll` or `dinput8.dll` from Ultimate ASI Loader)
+
+**Linux / Proton:** add to the game's Steam launch options:
+```
+WINEDLLOVERRIDES="dinput8,version,ScriptHookRDR2=n,b" %command%
+```
+
+## Install
+
+Copy a mod's `.asi` and `.ini` into the game folder (next to `RDR2.exe`). Each mod writes a `.log` there when it loads. Settings are explained inside each `.ini`.
+
+## AutoHealthCure
+
+- **Health:** uses a health cure at 40% health (Special → Potent → regular → opened), restores health and boosts the core.
+- **Stamina:** uses a stamina tonic at 15% stamina.
+- **Dead Eye:** uses a snake oil at 15% Dead Eye, during fights.
+- Cooldowns between uses; on-screen "… used (N left)" message.
+- The game's internal item names differ from what's on screen, so the log lists how many of each name it finds — use it to correct the `Items=` lists.
+
+## KnockoutNotDeath
+
+When Arthur or John is about to die, the screen fades out instead, a share of your cash is taken, and you wake up with some health. Because the game's death never runs, pelts and carcasses on your horse stay put. Damage that kills in a single frame (long falls, explosions) can still be a normal death; each case is logged.
+
+## Building from source
+
+Each mod is one freestanding C++ file (no C runtime, no ScriptHook SDK). On Linux:
+```bash
+# Arch: sudo pacman -S --needed clang lld llvm
+cd <Mod>/src && ./build.sh
+```
+Native hashes come from the [alloc8or RDR3 native database](https://alloc8or.re/rdr3/nativedb/).
+
+## License
+
+AutoHealthCure and KnockoutNotDeath are free software under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+The Horse Autopilot preset is only a settings file; all credit for Horse Autopilot goes to its author.
