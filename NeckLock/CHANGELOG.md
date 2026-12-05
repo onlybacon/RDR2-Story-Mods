@@ -1,0 +1,72 @@
+# NeckLock — Changelog
+
+Short summaries of each update. Newest first.
+
+## 1.41
+- Steadier aim on horseback: no more swinging in arcs around the target.
+
+## 1.40
+- In a gunfight, it leaves harmless animals alone and stays on the people shooting at you.
+
+## 1.39
+- Steadier aim on animals from horseback — no more bouncing around the head.
+- When you let go of a lock, the camera eases back up instead of staying pointed at the ground.
+
+## 1.38
+- Locks onto armed enemies far away, before they start shooting.
+- Range raised to 150 m.
+
+## 1.37
+- Anything attacking you — person or animal — is top priority; whichever is nearest your crosshair wins.
+
+## 1.36
+- Charging animals (bears, wolves, cougars) take priority over harmless ones nearby.
+
+## 1.35
+- Leads flying birds a little on foot, so shots don't land behind the head.
+
+## 1.34
+- Never locks onto horses, mules or donkeys (wagon teams, loose horses).
+
+## 1.33
+- Recognizes mission enemies (e.g. O'Driscolls) as hostile.
+- Hostile people take over from an animal you're locked on.
+
+## 1.32
+- Leads flying birds from horseback, so shots don't trail behind them.
+
+## 1.31
+- People before animals: attackers first, then hostile people, then animals.
+
+## 1.30
+- Small animals (muskrats, rabbits, squirrels…) are aimed straight at the head.
+
+## 1.27 – 1.29
+- Shows the animal's name and pelt quality (Poor / Good / Perfect) while locked on.
+
+## 1.26
+- Pulls back from gun kick right after a shot, so follow-up shots don't go over their head.
+- Tighter aim on distant animals.
+
+## 1.25
+- Never locks onto your own horse, or a horse whose rider was just shot.
+
+## 1.24
+- Updates load while the game is running — no restart needed.
+
+## 1.23
+- Records each shot to the log so the aim can be tuned from real play.
+
+## 1.22
+- Flying bird mode: quick, direct aim on birds in the air.
+- Ignores unarmed people (e.g. a prisoner in chains you need to shoot free).
+
+## 1.11 – 1.21
+- Leads moving targets, on foot and on horseback.
+- Fixed aim drifting up-right and shaking on horseback.
+- Fixed aim sitting under targets when you're up high.
+- Nudge: flick the stick to adjust the aim; it returns to the lock shortly after.
+- Snakes left to the game's own aim.
+- No longer interferes with fist fights or grappling.
+- Animals aimed at the head, people at the neck.
+- Only locks onto hostile people; normal game aim everywhere else.

@@ -7,6 +7,7 @@ Written with the help of Claude (Anthropic); designed and tested by me.
 
 | Folder | What it is |
 |---|---|
+| [NeckLock](NeckLock/) | Aim assist: locks onto the neck of hostile people and the head of animals, with smart target priority ([own repo](https://github.com/onlybacon/RDR2-Neck-Lock)) |
 | [AutoHealthCure](AutoHealthCure/) | Automatically uses your best health cure, stamina tonic (bitters) or snake oil when a bar runs low |
 | [KnockoutNotDeath](KnockoutNotDeath/) | Black out instead of dying: lose some cash, wake up with some health, keep what's on your horse |
 | [HorseAutopilot-Preset](HorseAutopilot-Preset/) | My settings for *Horse Autopilot* by another author (the mod itself is on Nexus) |
@@ -24,6 +25,10 @@ WINEDLLOVERRIDES="dinput8,version,ScriptHookRDR2=n,b" %command%
 ## Install
 
 Copy a mod's `.asi` and `.ini` into the game folder (next to `RDR2.exe`). Each mod writes a `.log` there when it loads. Settings are explained inside each `.ini`.
+
+## NeckLock
+
+Aim assist for guns and bows. Hold aim and the camera settles onto the neck of a hostile person or the head of an animal nearest your crosshair. Attackers (people or charging animals) come first, then hostile people, then animals; it never targets horses. Install `NeckLock.asi` **and** `NeckLockCore.dll` (or `NeckLock-single.asi` on its own if your ScriptHook can't run the two-file version). Full details and the changelog are in [NeckLock/CHANGELOG.md](NeckLock/CHANGELOG.md) and the [NeckLock repo](https://github.com/onlybacon/RDR2-Neck-Lock).
 
 ## AutoHealthCure
 
@@ -48,5 +53,5 @@ Native hashes come from the [alloc8or RDR3 native database](https://alloc8or.re/
 
 ## License
 
-AutoHealthCure and KnockoutNotDeath are free software under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+NeckLock, AutoHealthCure and KnockoutNotDeath are free software under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
 The Horse Autopilot preset is only a settings file; all credit for Horse Autopilot goes to its author.
