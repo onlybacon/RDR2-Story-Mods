@@ -1,0 +1,344 @@
+#!/usr/bin/env bash
+# rdr2-mods — toggle Red Dead Redemption 2 between modded single player
+# and a clean (vanilla) install for Red Dead Online.
+#
+# How it works:
+#   1. `rdr2-mods init` (run ONCE on a clean, freshly-verified install)
+#      records a manifest of every vanilla file in the game folder.
+#   2. `rdr2-mods off`   moves every file NOT in that manifest (your mods)
+#      into a stash folder, preserving paths. Game folder = vanilla.
+#   3. `rdr2-mods on`    moves the stash back. Game folder = modded.
+#   4. `rdr2-mods check` exits 0 if the game folder is clean, 1 if not —
+#      handy as a pre-flight test (e.g. from rdo-guard).
+#
+# The stash lives on the same drive as the game, so moves are instant
+# renames, not 100 GB copies.
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+# This program is free software: you can redistribute it and/or modify it under the terms of the
+# GNU General Public License as published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY; see the
+# GNU General Public License for details: <https://www.gnu.org/licenses/>.
+
+# Self-heal if launched with `sh` instead of bash
+[ -z "${BASH_VERSION:-}" ] && exec bash "$0" "$@"
+set -euo pipefail
+shopt -s nullglob
+
+# ---------------------------------------------------------------- config
+# Override either with environment variables if your layout changes.
+# Default: find RDR2 in any of your Steam libraries (libraryfolders.vdf).
+find_game_dir() {
+  local vdf lib
+  for vdf in "$HOME/.local/share/Steam/steamapps/libraryfolders.vdf" \
+             "$HOME/.steam/steam/steamapps/libraryfolders.vdf" \
+             "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/libraryfolders.vdf"; do
+    [ -f "$vdf" ] || continue
+    while IFS= read -r lib; do
+      [ -f "$lib/steamapps/common/Red Dead Redemption 2/RDR2.exe" ] && { printf '%s\n' "$lib/steamapps/common/Red Dead Redemption 2"; return; }
+    done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$vdf")
+  done
+  printf '%s\n' "$HOME/.local/share/Steam/steamapps/common/Red Dead Redemption 2"
+}
+GAME_DIR="${RDR2_DIR:-$(find_game_dir)}"
+STASH_DIR="${RDR2_STASH:-$(dirname "$(dirname "$(dirname "$GAME_DIR")")")/rdr2-mods-stash}"
+
+MANIFEST="$STASH_DIR/vanilla-files.txt"
+DIRLIST="$STASH_DIR/vanilla-dirs.txt"
+STATE_FILE="$STASH_DIR/state"
+FILES_DIR="$STASH_DIR/files"
+LOCK_FILE="$STASH_DIR/.lock"
+
+# Files that are always mods, used as a safety net on top of the manifest
+KNOWN_MOD_PATTERNS=(
+  "dinput8.dll" "version.dll" "ScriptHookRDR2.dll" "ScriptHookRDR2.log"
+  "*.asi" "*.ini.asi" "dxgi.dll" "d3d12.dll" "reshade-shaders" "ReShade.ini"
+  "lml" "vfs.log" "ModManager.*" "EasyHook*.dll" "NLog.dll"
+)
+
+DRY_RUN=0
+
+# ---------------------------------------------------------------- helpers
+c_red=$'\e[31m'; c_grn=$'\e[32m'; c_ylw=$'\e[33m'; c_bld=$'\e[1m'; c_off=$'\e[0m'
+[ -t 1 ] || { c_red=; c_grn=; c_ylw=; c_bld=; c_off=; }
+
+info() { printf '%s\n' "$*"; }
+ok()   { printf '%s✔%s %s\n' "$c_grn" "$c_off" "$*"; }
+warn() { printf '%s⚠%s %s\n' "$c_ylw" "$c_off" "$*" >&2; }
+die()  { printf '%s✘%s %s\n' "$c_red" "$c_off" "$*" >&2; exit 2; }
+
+run() {  # run a command, or just print it in dry-run mode
+  if (( DRY_RUN )); then printf '  [dry-run] %q' "$1"; shift; printf ' %q' "$@"; echo
+  else "$@"; fi
+}
+
+usage() {
+  cat <<EOF
+${c_bld}rdr2-mods${c_off} — switch RDR2 between modded single player and vanilla for Online
+
+Usage: rdr2-mods [--dry-run] <command>
+
+Commands:
+  init             Record the vanilla file list (run once on a CLEAN install,
+                   right after Steam → Properties → Installed Files → Verify)
+  off | online     Move mods out → vanilla game folder, safe for Red Dead Online
+  on  | modded     Move mods back in → modded single player
+  status           Show current mode and what's considered a mod
+  check            Exit 0 if game folder is clean, 1 if mods are present
+  update-manifest  Re-record vanilla list after a game update (must be in 'off' mode)
+  unhang           Game stuck loading? Kill it and reset the Vulkan shader cache
+                   (try this before verifying game files)
+
+Options:
+  -n, --dry-run    Show what would happen without changing anything
+
+Paths (override with RDR2_DIR / RDR2_STASH):
+  game:  $GAME_DIR
+  stash: $STASH_DIR
+EOF
+}
+
+require_game_dir() {
+  [ -d "$GAME_DIR" ] || die "Game folder not found: $GAME_DIR (set RDR2_DIR=...)"
+  [ -f "$GAME_DIR/RDR2.exe" ] || die "No RDR2.exe in $GAME_DIR — wrong folder?"
+}
+
+require_manifest() {
+  [ -s "$MANIFEST" ] || die "No vanilla manifest yet. Verify game files in Steam, then run: rdr2-mods init"
+}
+
+game_running() {
+  pgrep -xi 'RDR2\.exe|PlayRDR2\.exe' >/dev/null 2>&1
+}
+
+require_not_running() {
+  game_running && die "RDR2 (or its launcher) is running — close it first."
+  return 0
+}
+
+take_lock() {
+  mkdir -p "$STASH_DIR"
+  exec 9>"$LOCK_FILE"
+  flock -n 9 || die "Another rdr2-mods is already running."
+}
+
+get_state() { [ -f "$STATE_FILE" ] && cat "$STATE_FILE" || echo "unknown"; }
+set_state() { (( DRY_RUN )) || printf '%s\n' "$1" > "$STATE_FILE"; }
+
+# Current files/dirs in the game folder, relative paths, sorted
+list_game_files() { find "$GAME_DIR" -mindepth 1 \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort; }
+list_game_dirs()  { find "$GAME_DIR" -mindepth 1 -type d -printf '%P\n' | LC_ALL=C sort; }
+
+# Files in game folder that are not in the vanilla manifest
+extra_files() { LC_ALL=C comm -23 <(list_game_files) "$MANIFEST"; }
+
+# Known-mod-name hits in the game ROOT (safety net, works without manifest)
+known_mod_hits() {
+  local p hit
+  for p in "${KNOWN_MOD_PATTERNS[@]}"; do
+    for hit in "$GAME_DIR"/$p; do
+      [ -e "$hit" ] || [ -L "$hit" ] || continue   # plain names don't glob → check existence
+      printf '%s\n' "${hit#"$GAME_DIR"/}"
+    done
+  done | LC_ALL=C sort -u
+}
+
+# Remove empty directories inside $1 that aren't part of vanilla (deepest first)
+prune_empty_dirs() {
+  local base=$1 keep_list=${2:-} d
+  while IFS= read -r d; do
+    [ -n "$keep_list" ] && grep -qxF -- "$d" "$keep_list" && continue
+    rmdir -- "$base/$d" 2>/dev/null || true
+  done < <(find "$base" -mindepth 1 -depth -type d -printf '%P\n')   # children before parents
+}
+
+# Mod log files are rewritten on every launch, so a duplicate is never a real conflict
+is_log() { case "$1" in *.log|*.LOG|*_log.txt) return 0 ;; *) return 1 ;; esac; }
+
+# ---------------------------------------------------------------- commands
+cmd_init() {
+  require_game_dir; require_not_running; take_lock
+  if [ -s "$MANIFEST" ]; then
+    die "Manifest already exists ($MANIFEST). Use 'update-manifest' instead."
+  fi
+  local hits; hits=$(known_mod_hits)
+  if [ -n "$hits" ]; then
+    warn "These look like mod files — the install doesn't look clean:"
+    printf '    %s\n' $hits >&2
+    die "Remove them (or verify files in Steam) before running init."
+  fi
+  if (( DRY_RUN )); then
+    info "[dry-run] would record $(list_game_files | wc -l) vanilla files to $MANIFEST"
+    return
+  fi
+  list_game_files > "$MANIFEST.tmp" && mv -- "$MANIFEST.tmp" "$MANIFEST"
+  list_game_dirs  > "$DIRLIST.tmp"  && mv -- "$DIRLIST.tmp"  "$DIRLIST"
+  mkdir -p "$FILES_DIR"
+  set_state vanilla
+  ok "Recorded $(wc -l < "$MANIFEST") vanilla files. Mode: vanilla."
+  info "Now install your mods into the game folder as normal, then you can toggle with on/off."
+}
+
+cmd_off() {
+  require_game_dir; require_manifest; require_not_running; take_lock
+  mkdir -p "$FILES_DIR"
+  local moved=0 skipped=0 rel src dst
+  while IFS= read -r rel; do
+    [ -z "$rel" ] && continue
+    src="$GAME_DIR/$rel"; dst="$FILES_DIR/$rel"
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+      if is_log "$rel"; then                       # logs are recreated every launch: newest wins
+        run mkdir -p -- "$(dirname -- "$dst")"
+        run mv -f -- "$src" "$dst"; moved=$((moved+1)); continue
+      fi
+      warn "Already in stash, leaving in game folder: $rel"
+      skipped=$((skipped+1)); continue
+    fi
+    run mkdir -p -- "$(dirname -- "$dst")"
+    run mv -n -- "$src" "$dst"
+    moved=$((moved+1))
+  done < <(extra_files)
+  (( DRY_RUN )) || prune_empty_dirs "$GAME_DIR" "$DIRLIST"
+
+  # Verify: nothing extra and no known mod names left
+  if (( ! DRY_RUN )); then
+    local left hits
+    left=$(extra_files | wc -l); hits=$(known_mod_hits)
+    if (( left > 0 )) || [ -n "$hits" ]; then
+      warn "Game folder is NOT clean. Leftovers:"
+      { extra_files; [ -n "$hits" ] && printf '%s\n' $hits; } | sort -u | sed 's/^/    /' >&2
+      die "Fix the items above before playing Red Dead Online."
+    fi
+    set_state vanilla
+  fi
+  ok "Mods stashed ($moved moved$( ((skipped)) && echo ", $skipped skipped")). Mode: ${c_bld}VANILLA${c_off} — safe for Red Dead Online."
+}
+
+cmd_on() {
+  require_game_dir; require_manifest; require_not_running; take_lock
+  [ -d "$FILES_DIR" ] || die "Stash folder missing: $FILES_DIR"
+  local moved=0 skipped=0 rel src dst
+  while IFS= read -r rel; do
+    src="$FILES_DIR/$rel"; dst="$GAME_DIR/$rel"
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+      if is_log "$rel"; then run rm -f -- "$src"; continue; fi   # game folder already has a newer log
+      warn "Exists in game folder (game update?), kept stashed copy: $rel"
+      skipped=$((skipped+1)); continue
+    fi
+    run mkdir -p -- "$(dirname -- "$dst")"
+    run mv -n -- "$src" "$dst"
+    moved=$((moved+1))
+  done < <(find "$FILES_DIR" -mindepth 1 \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort)
+  (( DRY_RUN )) || prune_empty_dirs "$FILES_DIR"
+  (( moved == 0 && skipped == 0 )) && warn "Stash was empty — nothing to restore."
+  set_state modded
+  ok "Mods restored ($moved moved$( ((skipped)) && echo ", $skipped skipped")). Mode: ${c_bld}MODDED${c_off} — single player only, do NOT go online."
+}
+
+cmd_status() {
+  require_game_dir
+  info "Game:  $GAME_DIR"
+  info "Stash: $STASH_DIR"
+  if [ ! -s "$MANIFEST" ]; then warn "No manifest yet — run 'rdr2-mods init' on a clean install."; return; fi
+  local extras stashed hits
+  extras=$(extra_files | wc -l)
+  stashed=$(find "$FILES_DIR" -mindepth 1 \( -type f -o -type l \) 2>/dev/null | wc -l)
+  hits=$(known_mod_hits)
+  info "Recorded mode: $(get_state)"
+  info "Mod files in game folder: $extras"
+  info "Files in stash:           $stashed"
+  if (( extras == 0 )) && [ -z "$hits" ]; then
+    ok "Game folder is CLEAN — OK for Red Dead Online."
+  else
+    warn "Game folder is MODDED — single player only."
+    extra_files | head -n 25 | sed 's/^/    /'
+    (( extras > 25 )) && info "    ... and $((extras-25)) more"
+  fi
+  game_running && warn "RDR2 is running right now."
+  return 0
+}
+
+cmd_check() {
+  require_game_dir; require_manifest
+  [ -z "$(extra_files)" ] && [ -z "$(known_mod_hits)" ]
+}
+
+cmd_update_manifest() {
+  require_game_dir; require_manifest; require_not_running; take_lock
+  [ "$(get_state)" = vanilla ] || die "Switch to vanilla first: rdr2-mods off"
+  local hits; hits=$(known_mod_hits)
+  [ -z "$hits" ] || die "Known mod files present in game root: $hits"
+  local new; new=$(extra_files)
+  if [ -n "$new" ]; then
+    info "New files since last manifest (assumed to come from the game update):"
+    printf '%s\n' "$new" | sed 's/^/    /'
+  fi
+  read -rp "Verify game files in Steam first. Record current folder as vanilla? [y/N] " a
+  [[ $a =~ ^[Yy]$ ]] || { info "Cancelled."; return; }
+  (( DRY_RUN )) && { info "[dry-run] would rewrite manifest"; return; }
+  cp -- "$MANIFEST" "$MANIFEST.bak"
+  list_game_files > "$MANIFEST.tmp" && mv -- "$MANIFEST.tmp" "$MANIFEST"
+  list_game_dirs  > "$DIRLIST.tmp"  && mv -- "$DIRLIST.tmp"  "$DIRLIST"
+  ok "Manifest updated ($(wc -l < "$MANIFEST") files; old copy at vanilla-files.txt.bak)."
+}
+
+# ---------------------------------------------------------------- unhang
+SETTINGS_DIR="${RDR2_SETTINGS:-$(dirname "$(dirname "$(dirname "$GAME_DIR")")")/steamapps/compatdata/1174180/pfx/drive_c/users/steamuser/Documents/Rockstar Games/Red Dead Redemption 2/Settings}"
+
+cmd_unhang() {
+  local pids
+  pids=$(pgrep -x RDR2.exe || true)
+  if [ -n "$pids" ]; then
+    info "RDR2 is running (pid $(echo $pids | tr '\n' ' '))."
+    local rss1 rss2 pid
+    pid=$(echo "$pids" | head -1)
+    rss1=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ' || echo 0)
+    info "Checking whether it's still loading (5 seconds)..."
+    sleep 5
+    rss2=$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ' || echo 0)
+    if [ -n "$rss1" ] && [ -n "$rss2" ] && [ "$rss2" -gt $((rss1 + 20480)) ]; then
+      warn "Memory grew $(( (rss2 - rss1) / 1024 )) MB in 5 s - it looks like it's still LOADING, not hung."
+    else
+      info "Memory hasn't moved ($(( ${rss2:-0} / 1024 )) MB) - it looks hung."
+    fi
+    local a=""; read -rp "Kill RDR2 now? [y/N] " a || true
+    [[ $a =~ ^[Yy]$ ]] || { info "Left it running."; return; }
+    run pkill -9 -xi 'RDR2\.exe|PlayRDR2\.exe' || true
+    (( DRY_RUN )) || sleep 3
+    ok "Game killed."
+  else
+    info "RDR2 isn't running."
+  fi
+
+  [ -d "$SETTINGS_DIR" ] || die "Settings folder not found: $SETTINGS_DIR"
+  local f n=0
+  for f in "$SETTINGS_DIR"/sga_vulkan_final_init*; do
+    case $f in *.old) continue ;; esac
+    run mv -f -- "$f" "$f.old"; n=$((n + 1))
+  done
+  if (( n )); then ok "Vulkan shader cache reset ($n file(s) renamed to .old). The next start takes a little longer while it rebuilds."
+  else info "No Vulkan shader cache files to reset."; fi
+  info "Now start the game again. If it still hangs, turn off the newest mods one at a time before verifying."
+}
+
+# ---------------------------------------------------------------- main
+args=()
+for a in "$@"; do
+  case $a in
+    -n|--dry-run) DRY_RUN=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) args+=("$a") ;;
+  esac
+done
+set -- "${args[@]:-}"
+
+case ${1:-} in
+  init)              cmd_init ;;
+  off|online|vanilla) cmd_off ;;
+  on|modded|mods)    cmd_on ;;
+  status|"")         cmd_status ;;
+  check)             cmd_check ;;
+  update-manifest)   cmd_update_manifest ;;
+  unhang|hang|fix)   cmd_unhang ;;
+  *) usage; exit 2 ;;
+esac
