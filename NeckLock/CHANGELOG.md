@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.42
+- The shot log now records whether you used a bow or a gun, and the camera angle, to help tune bird shots.
+
 ## 1.41
 - Steadier aim on horseback: no more swinging in arcs around the target.
 

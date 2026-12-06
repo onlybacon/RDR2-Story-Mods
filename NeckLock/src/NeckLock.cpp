@@ -725,7 +725,7 @@ struct Tel {
     int flipsY, flipsP; float lastY, lastP; int shots, hits, nudges;
 };
 static Tel T;
-struct Pending { int target; DWORD at; int hp; const char* kind; int dist; int errCm; int yCm; int pCm; int spd; int mounted; int used; };
+struct Pending { int target; DWORD at; int hp; const char* kind; int dist; int errCm; int yCm; int pCm; int bow, pitch; int spd; int mounted; int used; };
 static Pending PS[6];
 static void telFlush(DWORD now) {
     if (!g_telOn || !T.target || T.frames < 10) { T.target = 0; return; }
@@ -773,7 +773,8 @@ static void telShot(int target, const char* kind, float dist, float trueErrDeg, 
         Pending& q = PS[i]; q.used = 1; q.target = target; q.at = now; q.hp = ENTITY_HEALTH(target); q.kind = kind;
         q.dist = (int)dist; q.errCm = (int)(trueErrDeg * 0.017453f * dist * 100.0f);
         q.yCm = (int)(ty * 0.017453f * dist * 100.0f); q.pCm = (int)(tp * 0.017453f * dist * 100.0f);
-        q.spd = (int)relSpeed; q.mounted = mounted ? 1 : 0; return;
+        q.spd = (int)relSpeed; q.mounted = mounted ? 1 : 0;
+        q.bow = holdingBow(PLAYER_PED_ID()) ? 1 : 0; q.pitch = (int)CAM_REL_PITCH(); return;
     }
 }
 static void telPending(DWORD now) {
@@ -786,6 +787,7 @@ static void telPending(DWORD now) {
         scat(m, " errCm=", 220); sint(m, q.errCm, 220);
         scat(m, " (right=", 220); sint(m, q.yCm, 220); scat(m, " up=", 220); sint(m, q.pCm, 220); scat(m, ")", 220);
         scat(m, " tgtSpeed=", 220); sint(m, q.spd, 220); scat(m, q.mounted ? " horseback" : " onfoot", 220);
+        scat(m, q.bow ? " bow" : " gun", 220); scat(m, " camPitch=", 220); sint(m, q.pitch, 220);
         scat(m, hit ? " HIT" : " MISS", 220);
         logLine(m);
     }
@@ -1150,7 +1152,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.41 loaded");
+    logLine("NeckLock core 1.42 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1176,7 +1178,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.41 (single file) loaded");
+        logLine("NeckLock 1.42 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
