@@ -402,6 +402,24 @@ static bool isSmallAnimal(int p) {
     for (int i = 0; i < g_nSmall; i++) if (g_smallHash[i] == m) return true;
     return false;
 }
+// Fish (and sharks): never targets - you can't shoot them for anything, and they sit under the crosshair at rivers
+static const char* FISH_MODELS[] = { "A_C_FISHBLUEGIL_01_MS", "A_C_FISHBLUEGIL_01_SM", "A_C_FISHBULLHEADCAT_01_MS",
+    "A_C_FISHBULLHEADCAT_01_SM", "A_C_FISHCHAINPICKEREL_01_MS", "A_C_FISHCHAINPICKEREL_01_SM", "A_C_FISHCHANNELCATFISH_01_LG",
+    "A_C_FISHCHANNELCATFISH_01_XL", "A_C_FISHLAKESTURGEON_01_LG", "A_C_FISHLARGEMOUTHBASS_01_LG", "A_C_FISHLARGEMOUTHBASS_01_MS",
+    "A_C_FISHLONGNOSEGAR_01_LG", "A_C_FISHMUSKIE_01_LG", "A_C_FISHNORTHERNPIKE_01_LG", "A_C_FISHPERCH_01_MS", "A_C_FISHPERCH_01_SM",
+    "A_C_FISHRAINBOWTROUT_01_LG", "A_C_FISHRAINBOWTROUT_01_MS", "A_C_FISHREDFINPICKEREL_01_MS", "A_C_FISHREDFINPICKEREL_01_SM",
+    "A_C_FISHROCKBASS_01_MS", "A_C_FISHROCKBASS_01_SM", "A_C_FISHSALMONSOCKEYE_01_LG", "A_C_FISHSALMONSOCKEYE_01_ML",
+    "A_C_FISHSALMONSOCKEYE_01_MS", "A_C_FISHSMALLMOUTHBASS_01_LG", "A_C_FISHSMALLMOUTHBASS_01_MS", "A_C_SHARKHAMMERHEAD_01",
+    "A_C_SHARKTIGER" };
+static u32 g_fishHash[40]; static int g_nFish = 0;
+static bool isFish(int p) {
+    if (!g_nFish) for (int i = 0; i < (int)(sizeof(FISH_MODELS) / sizeof(FISH_MODELS[0])); i++) {
+        int n = 0; while (FISH_MODELS[i][n]) n++; g_fishHash[g_nFish++] = joaat(FISH_MODELS[i], n);
+    }
+    u32 m = (u32)*NC(0xDA76A9F39210D365ULL, (u64)p);                 // GET_ENTITY_MODEL
+    for (int i = 0; i < g_nFish; i++) if (g_fishHash[i] == m) return true;
+    return false;
+}
 static int parseControls(const char* s, char sep, u32* out, int max) {
     int n = 0;
     while (*s && n < max) {
@@ -681,6 +699,7 @@ static bool validTarget(int p, int me, V3 myPos, bool needLos = true) {
     if (!human && S.noHorses && isHorseLike(p)) return false;   // nor any horse, mule or donkey (wagon teams, loose horses)
     if (!human && isRidden(p)) return false;         // a horse with a rider: the rider is the target
     if (!human && S.snakeMode == 0 && isSnake(p)) return false;   // snakes: leave them to the game's aim
+    if (!human && isFish(p)) return false;                           // fish: never
     if (human && d2 < (float)S.minHumanDist * S.minHumanDist) return false;   // too close: fist range, the angle swings wildly
     if (needLos && S.visibleOnly && !HAS_CLEAR_LOS(me, p)) return false;
     if (human && S.hostileOnly && !hostileHuman(p, me)) return false;
@@ -933,6 +952,26 @@ static void scriptMain() {
             if (inFight && target && !IS_PED_HUMAN(target) && !IS_PED_IN_COMBAT(target, me)) {
                 logLine("Dropped an animal: you're in a gunfight"); target = 0;
             }
+            // Snakes are left to the game's own aim (SnakeAim=Off). If one is nearer your crosshair than the animal
+            // NeckLock would pick, lock nothing, so the game's aim assist can take the snake.
+            if (S.snakeMode == 0) {
+                float bestS = (float)S.fov; int snakeP = 0;
+                for (int i = 0; i < n; i++) {
+                    int p = g_peds[i];
+                    if (!p || IS_PED_HUMAN(p) || IS_ENTITY_DEAD(p) || !isSnake(p)) continue;
+                    V3 q = COORDS(p); float dx = q.x - myPos.x, dy = q.y - myPos.y;
+                    if (dx * dx + dy * dy > (float)S.maxDist * (float)S.maxDist) continue;
+                    float a = crossAngle(p, cam, rot); if (a < bestS) { bestS = a; snakeP = p; }
+                }
+                if (snakeP) {
+                    float candA = target ? curA : best;
+                    bool candAnimal = target ? (!IS_PED_HUMAN(target) && !IS_PED_IN_COMBAT(target, me)) : (bestP && !IS_PED_HUMAN(bestP) && !bestTP && !bestAP && !bestHP);
+                    if (candAnimal && bestS < candA) {
+                        if (target) logLine("Let go: a snake is under your crosshair (left to the game's aim)");
+                        target = 0; bestP = 0;
+                    }
+                }
+            }
             bool curHuman = target && IS_PED_HUMAN(target);
             bool curAnimalThreat = target && !curHuman && IS_PED_IN_COMBAT(target, me);
             // Anything attacking you - person or animal - is one group: whichever is nearest your crosshair wins
@@ -1152,7 +1191,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.42 loaded");
+    logLine("NeckLock core 1.43 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1178,7 +1217,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.42 (single file) loaded");
+        logLine("NeckLock 1.43 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

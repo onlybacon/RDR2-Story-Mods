@@ -2,6 +2,10 @@
 
 Short summaries of each update. Newest first.
 
+## 1.43
+- Never locks onto fish.
+- If a snake is under your crosshair, NeckLock lets go so the game's own aim can take it.
+
 ## 1.42
 - Birds on foot: no more aiming ahead of them (rifle shots arrive instantly, so the lead made shots land in front of small birds).
 - The shot log now records whether you used a bow or a gun, and the camera angle, to help tune bird shots.
