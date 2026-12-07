@@ -264,9 +264,8 @@ static void loadPools() {
     PS.cooldownSec = clampi((int)GetPrivateProfileIntA(sec, "CooldownSeconds", 20, g_iniPath), 0, 600);
     PS.onlyCombat  = (int)GetPrivateProfileIntA(sec, "OnlyInCombat", 0, g_iniPath);
     GetPrivateProfileStringA(sec, "Items",
-        "CONSUMABLE_SPECIAL_BITTERS,CONSUMABLE_POTENT_BITTERS,CONSUMABLE_BITTERS,CONSUMABLE_BITTERS_OPENED,"
-        "CONSUMABLE_SPECIAL_TONIC,CONSUMABLE_POTENT_TONIC,CONSUMABLE_TONIC,CONSUMABLE_TONIC_OPENED,"
-        "CONSUMABLE_SPECIAL_STAMINA_TONIC,CONSUMABLE_POTENT_STAMINA_TONIC,CONSUMABLE_STAMINA_TONIC", lst, sizeof(lst), g_iniPath);
+        "CONSUMABLE_SPECIAL_TONIC_CRAFTED,CONSUMABLE_SPECIAL_TONIC,CONSUMABLE_POTENT_TONIC,CONSUMABLE_TONIC,"
+        "CONSUMABLE_TONIC_OPENED,CONSUMABLE_TONIC_USED", lst, sizeof(lst), g_iniPath);
     parseList(lst, &PS);
     sec = "DeadEye";
     PD.name = "Dead Eye";
@@ -276,16 +275,16 @@ static void loadPools() {
     PD.cooldownSec = clampi((int)GetPrivateProfileIntA(sec, "CooldownSeconds", 20, g_iniPath), 0, 600);
     PD.onlyCombat  = (int)GetPrivateProfileIntA(sec, "OnlyInCombat", 1, g_iniPath);
     GetPrivateProfileStringA(sec, "Items",
-        "CONSUMABLE_SPECIAL_SNAKE_OIL,CONSUMABLE_POTENT_SNAKE_OIL,CONSUMABLE_SNAKE_OIL,CONSUMABLE_SNAKE_OIL_OPENED,"
-        "CONSUMABLE_SNAKE_OIL_USED", lst, sizeof(lst), g_iniPath);
+        "CONSUMABLE_SPECIAL_SNAKE_OIL_CRAFTED,CONSUMABLE_SPECIAL_SNAKE_OIL,CONSUMABLE_POTENT_SNAKE_OIL,CONSUMABLE_SNAKE_OIL,"
+        "CONSUMABLE_SNAKE_OIL_OPENED,CONSUMABLE_SNAKE_OIL_USED", lst, sizeof(lst), g_iniPath);
     parseList(lst, &PD);
     sec = "MiracleTonic";
     PM.name = "miracle tonic";
     PM.enabled = (int)GetPrivateProfileIntA(sec, "Enabled", 1, g_iniPath);
     PM.coreBoost = clampi((int)GetPrivateProfileIntA(sec, "CoreBoost", 25, g_iniPath), 0, 100);
     GetPrivateProfileStringA(sec, "Items",
-        "CONSUMABLE_MIRACLE_TONIC_OPENED,CONSUMABLE_MIRACLE_TONIC,CONSUMABLE_POTENT_MIRACLE_TONIC,CONSUMABLE_SPECIAL_MIRACLE_TONIC,"
-        "CONSUMABLE_TONIC_MIRACLE,CONSUMABLE_POTENT_TONIC_MIRACLE,CONSUMABLE_SPECIAL_TONIC_MIRACLE", lst, sizeof(lst), g_iniPath);
+        "CONSUMABLE_RESTORATIVE_OPENED,CONSUMABLE_RESTORATIVE_USED,CONSUMABLE_RESTORATIVE,CONSUMABLE_POTENT_RESTORATIVE,"
+        "CONSUMABLE_SPECIAL_RESTORATIVE_CRAFTED,CONSUMABLE_SPECIAL_RESTORATIVE", lst, sizeof(lst), g_iniPath);
     parseList(lst, &PM);
     PS.lastUse = PD.lastUse = -1000000; PS.loggedEmpty = PD.loggedEmpty = false;
     char m[200];
