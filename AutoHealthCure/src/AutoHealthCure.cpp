@@ -243,7 +243,7 @@ static void loadSettings() {
 
 // ---------------------------------------------------------------- stamina (bitters / tonics) and Dead Eye (snake oil)
 struct Pool { const char* name; int enabled, usePct, coreBoost, cooldownSec, onlyCombat, n; u32 item[MAX_ITEMS]; char itemName[MAX_ITEMS][48]; int lastUse; bool loggedEmpty; };
-static Pool PS, PD;
+static Pool PS, PD, PM;   // PM = miracle tonics: the fallback when a bar's own items run out
 static void parseList(const char* lst, Pool* P) {
     P->n = 0; const char* s = lst;
     while (*s && P->n < MAX_ITEMS) {
@@ -279,6 +279,14 @@ static void loadPools() {
         "CONSUMABLE_SPECIAL_SNAKE_OIL,CONSUMABLE_POTENT_SNAKE_OIL,CONSUMABLE_SNAKE_OIL,CONSUMABLE_SNAKE_OIL_OPENED,"
         "CONSUMABLE_SNAKE_OIL_USED", lst, sizeof(lst), g_iniPath);
     parseList(lst, &PD);
+    sec = "MiracleTonic";
+    PM.name = "miracle tonic";
+    PM.enabled = (int)GetPrivateProfileIntA(sec, "Enabled", 1, g_iniPath);
+    PM.coreBoost = clampi((int)GetPrivateProfileIntA(sec, "CoreBoost", 25, g_iniPath), 0, 100);
+    GetPrivateProfileStringA(sec, "Items",
+        "CONSUMABLE_MIRACLE_TONIC_OPENED,CONSUMABLE_MIRACLE_TONIC,CONSUMABLE_POTENT_MIRACLE_TONIC,CONSUMABLE_SPECIAL_MIRACLE_TONIC,"
+        "CONSUMABLE_TONIC_MIRACLE,CONSUMABLE_POTENT_TONIC_MIRACLE,CONSUMABLE_SPECIAL_TONIC_MIRACLE", lst, sizeof(lst), g_iniPath);
+    parseList(lst, &PM);
     PS.lastUse = PD.lastUse = -1000000; PS.loggedEmpty = PD.loggedEmpty = false;
     char m[200];
     m[0] = 0; scat(m, "Stamina: enabled=", 200); sint(m, PS.enabled, 200); scat(m, " useAt=", 200); sint(m, PS.usePct, 200); scat(m, "% items=", 200); sint(m, PS.n, 200); logLine(m);
@@ -288,6 +296,25 @@ static void logPool(Pool* P) {
     char m[200]; m[0] = 0; scat(m, "Satchel check (", 200); scat(m, P->name, 200); scat(m, "):", 200); logLine(m);
     for (int i = 0; i < P->n; i++) { m[0] = 0; scat(m, "  ", 200); scat(m, P->itemName[i], 200); scat(m, " = ", 200); sint(m, ITEM_COUNT(P->item[i]), 200); logLine(m); }
 }
+// A miracle tonic fills all three bars and boosts all three cores. Cheapest first (it's the fallback).
+// Returns the index used, or -1 if there are none.
+static int useMiracle(int ped, int player, const char* forWhat) {
+    if (!PM.enabled) return -1;
+    int pick = -1, have = 0;
+    for (int i = 0; i < PM.n; i++) { int c = ITEM_COUNT(PM.item[i]); if (c > 0) { pick = i; have = c; break; } }
+    if (pick < 0) return -1;
+    bool removed = ITEM_REMOVE(PM.item[pick], 1, joaat("REMOVE_REASON_USED", 18));
+    if (!removed) removed = ITEM_REMOVE(PM.item[pick], 1, joaat("REMOVE_REASON_DEFAULT", 21));
+    int mx = GET_ENTITY_MAX_HEALTH(ped); if (mx > 0) SET_ENTITY_HEALTH(ped, mx);
+    CHANGE_STAMINA(ped, 1000.0f);
+    { float dm = DEADEYE_MAX(player), dc = DEADEYE(player); DEADEYE_RESTORE(player, dm > dc ? dm - dc : 100.0f); }
+    if (PM.coreBoost > 0) for (int c = 0; c < 3; c++) { int v = CORE_GET(ped, c) + PM.coreBoost; CORE_SET(ped, c, v > 100 ? 100 : v); }
+    char m[240]; m[0] = 0; scat(m, "Out of ", 240); scat(m, forWhat, 240); scat(m, " items - used ", 240); scat(m, PM.itemName[pick], 240);
+    scat(m, removed ? " (removed, " : " (REMOVE FAILED, ", 240); sint(m, have, 240); scat(m, " -> ", 240); sint(m, ITEM_COUNT(PM.item[pick]), 240);
+    scat(m, " left); all bars refilled", 240); logLine(m);
+    return pick;
+}
+
 // Uses the best item of the pool when the bar (0..1) is at or below its threshold. Returns true if it used one.
 static bool tryPool(Pool* P, float level, int now, int ped, int player, int core, char* msg, int* msgUntil) {
     if (!P->enabled || P->n == 0) return false;
@@ -297,6 +324,12 @@ static bool tryPool(Pool* P, float level, int now, int ped, int player, int core
     int pick = -1, have = 0;
     for (int i = 0; i < P->n; i++) { int c = ITEM_COUNT(P->item[i]); if (c > 0) { pick = i; have = c; break; } }
     if (pick < 0) {
+        int mi = useMiracle(ped, player, P->name);
+        if (mi >= 0) {
+            PS.lastUse = PD.lastUse = now;   // it filled everything
+            msg[0] = 0; scat(msg, "Miracle tonic used (", 96); sint(msg, ITEM_COUNT(PM.item[mi]), 96); scat(msg, " left)", 96);
+            *msgUntil = now + 3000; return true;
+        }
         if (!P->loggedEmpty) { char m[96]; m[0] = 0; scat(m, "Low ", 96); scat(m, P->name, 96); scat(m, " but nothing for it in the satchel", 96); logLine(m); P->loggedEmpty = true; }
         return false;
     }
@@ -335,7 +368,7 @@ static void scriptMain() {
     while (!IS_PLAYER_PLAYING(PLAYER_ID())) wait(500);
     wait(5000);
     logCounts("game loaded");
-    logPool(&PS); logPool(&PD);
+    logPool(&PS); logPool(&PD); logPool(&PM);
 
     int lastUse = -1000000, msgUntil = 0; bool loggedEmpty = false;
     char msg[96]; msg[0] = 0;
@@ -361,7 +394,13 @@ static void scriptMain() {
         int pick = -1, have = 0;
         for (int i = 0; i < S.nItems; i++) { int c = ITEM_COUNT(S.item[i]); if (c > 0) { pick = i; have = c; break; } }
         if (pick < 0) {
-            if (!loggedEmpty) { logLine("Low health but no health cure found in the satchel"); loggedEmpty = true; }
+            int mi = useMiracle(ped, player, "health");
+            if (mi >= 0) {
+                lastUse = now; PS.lastUse = PD.lastUse = now;
+                msg[0] = 0; scat(msg, "Miracle tonic used (", 96); sint(msg, ITEM_COUNT(PM.item[mi]), 96); scat(msg, " left)", 96);
+                msgUntil = now + 3000; continue;
+            }
+            if (!loggedEmpty) { logLine("Low health but no health cure or miracle tonic in the satchel"); loggedEmpty = true; }
             continue;
         }
         bool removed = ITEM_REMOVE(S.item[pick], 1, joaat("REMOVE_REASON_USED", 18));
@@ -388,7 +427,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("AutoHealthCure 1.1 loaded (health, stamina, Dead Eye)");
+        logLine("AutoHealthCure 1.2 loaded (health, stamina, Dead Eye, miracle tonic fallback)");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
