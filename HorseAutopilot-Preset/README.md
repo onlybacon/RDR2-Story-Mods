@@ -26,6 +26,8 @@ This preset makes the autopilot ride smoother and more confidently: it looks fur
 | OncomingPace | 60 | 100 | Keeps full speed past oncoming traffic |
 | CrowdCaution | true | false | Doesn't slow down near groups of people |
 | FollowSlowTraffic | true | false | Overtakes slow riders instead of following them |
+| **[Steer]** RideDownEnemies | true | false | Stays on the road in a fight instead of riding at enemies |
+| AimSteering | Horse | Gentle | Aiming barely steers the horse, so it keeps to the trail |
 
 Everything else is the mod's default, including the keys (0 on keyboard, hold L3 on controller).
 
