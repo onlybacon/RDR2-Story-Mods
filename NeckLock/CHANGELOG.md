@@ -3,6 +3,7 @@
 Short summaries of each update. Newest first.
 
 ## 1.44
+- Bows: much less aim-high for arrow drop (it was aiming ~90 cm over a target at 26 m).
 - Controller on/off is now LB + RB held together for 1 second (adjustable), so it can't be switched by accident.
 
 ## 1.43
