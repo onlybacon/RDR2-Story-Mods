@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.44
+- Controller on/off is now LB + RB held together for 1 second (adjustable), so it can't be switched by accident.
+
 ## 1.43
 - Never locks onto fish.
 - If a snake is under your crosshair, NeckLock lets go so the game's own aim can take it.

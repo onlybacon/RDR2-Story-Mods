@@ -209,7 +209,7 @@ static void drawText(const char* text, float x, float y, int r, int g, int b, fl
 // ---------------------------------------------------------------- settings
 enum { AIM_NECK, AIM_CHEST, AIM_HEAD };
 struct Settings {
-    int startEnabled, toggleKey, aimKey, padAim, nPadAim, nPadToggle;
+    int startEnabled, toggleKey, aimKey, padAim, nPadAim, nPadToggle, padToggleHoldMs;
     u32 padAimHash[4], padToggleHash[4];
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
@@ -511,8 +511,9 @@ static void loadSettings() {
     char lst[256];
     GetPrivateProfileStringA(s, "ControllerAim", "INPUT_AIM,INPUT_HORSE_AIM", lst, sizeof(lst), g_iniPath);
     S.nPadAim = parseControls(lst, ',', S.padAimHash, 4);
-    GetPrivateProfileStringA(s, "ControllerToggle", "INPUT_FRONTEND_LB+INPUT_FRONTEND_RS", lst, sizeof(lst), g_iniPath);
+    GetPrivateProfileStringA(s, "ControllerToggle", "INPUT_FRONTEND_LB+INPUT_FRONTEND_RB", lst, sizeof(lst), g_iniPath);
     S.nPadToggle = parseControls(lst, '+', S.padToggleHash, 4);
+    S.padToggleHoldMs = clampi((int)GetPrivateProfileIntA(s, "ControllerToggleHoldMs", 1000, g_iniPath), 0, 5000);
 
     char m[300]; m[0] = 0;
     scat(m, "Settings: aimAt=", 300); scat(m, S.aimAt == AIM_HEAD ? "Head" : S.aimAt == AIM_CHEST ? "UpperChest" : "Neck", 300);
@@ -836,13 +837,22 @@ static void scriptMain() {
             padChord = true;
             for (int i = 0; i < S.nPadToggle; i++) if (!CTRL_PRESSED(S.padToggleHash[i])) { padChord = false; break; }
         }
-        bool tDown = keyDown(S.toggleKey) || padChord;
-        if (tDown && !toggleWasDown) {
+        // controller: the buttons must be held together for ControllerToggleHoldMs; fires once per hold
+        static DWORD chordSince = 0; static bool chordFired = false;
+        bool chordGo = false;
+        if (padChord) {
+            DWORD tn = GetTickCount();
+            if (!chordSince) chordSince = tn;
+            if (!chordFired && (int)(tn - chordSince) >= S.padToggleHoldMs) { chordGo = true; chordFired = true; }
+        } else { chordSince = 0; chordFired = false; }
+        bool keyNow = keyDown(S.toggleKey);
+        bool tDown = keyNow || chordGo;
+        if ((keyNow && !toggleWasDown) || chordGo) {
             enabled = !enabled; msgUntil = frame + 120; target = 0;
             logLine(enabled ? "Toggled ON" : "Toggled OFF");
             if (enabled) { loadSettings(); logLine("Settings reloaded from NeckLock.ini"); }
         }
-        toggleWasDown = tDown;
+        toggleWasDown = keyNow;
         if (S.showMsg && frame < msgUntil)
             drawText(enabled ? "NeckLock ON" : "NeckLock OFF", 0.44f, 0.88f, enabled ? 255 : 230, enabled ? 255 : 60, enabled ? 255 : 60, 0.45f);
 
@@ -1191,7 +1201,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.43 loaded");
+    logLine("NeckLock core 1.44 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1217,7 +1227,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.43 (single file) loaded");
+        logLine("NeckLock 1.44 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
