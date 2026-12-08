@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.47
+- Small animals on the ground (rabbits, squirrels…) are aimed at the body, a much bigger target when they dart about. Big game keeps head shots.
+
 ## 1.46
 - Switch targets with the aim stick: steer well off your target and let go, and it locks what you're now pointing at. Small pushes still fine-adjust.
 - Stick adjusting now works on horseback too.
