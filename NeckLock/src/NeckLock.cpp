@@ -214,7 +214,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -482,6 +482,7 @@ static void loadSettings() {
       S.snakeMode = ieq(sb, "Head") ? 1 : ieq(sb, "Body") ? 2 : 0; }
     S.snakeSmoothMs = clampi((int)GetPrivateProfileIntA(s, "SnakeSmoothingMs", 400, g_iniPath), 0, 1000);
     g_ridOff = clampi((int)GetPrivateProfileIntA(s, "IgnoreRiderlessHorseSeconds", 120, g_iniPath), 0, 3600);
+    S.stickSwitch = (int)GetPrivateProfileIntA(s, "SwitchTargetWithStick", 1, g_iniPath);
     S.smallPenaltyPct = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalPriorityPenaltyPercent", 200, g_iniPath), 100, 500);
     S.holdHorsePct = clampi((int)GetPrivateProfileIntA(s, "HoldOnPointStrengthOnHorse", 10, g_iniPath), 0, 200);
     S.levelAfterLock = (int)GetPrivateProfileIntA(s, "LevelCameraAfterLock", 1, g_iniPath);
@@ -1128,7 +1129,28 @@ static void scriptMain() {
             if (manual) {
                 manual = false;
                 float maxDeg = deg(atan2f_((float)S.nudgeMaxCm / 100.0f, dist > 0.5f ? dist : 0.5f));
-                if (sqrtf_(nudgeY0 * nudgeY0 + nudgeP0 * nudgeP0) > maxDeg) { nudgeY0 = nudgeP0 = 0; }
+                if (sqrtf_(nudgeY0 * nudgeY0 + nudgeP0 * nudgeP0) > maxDeg) {
+                    nudgeY0 = nudgeP0 = 0;
+                    // You steered well off the target: lock whatever the crosshair is on now (nearest to it, no
+                    // priorities - your choice wins). Nothing there? Stay on the old target.
+                    if (S.stickSwitch) {
+                        V3 cam2 = CAM_COORD(); V3 rot2 = CAM_ROT();
+                        int n2 = sh_worldGetAllPeds(g_peds, MAX_PEDS); if (n2 > MAX_PEDS) n2 = MAX_PEDS;
+                        float bestA2 = (float)S.fov * 0.5f; int pick = 0;
+                        for (int i = 0; i < n2; i++) {
+                            int q = g_peds[i];
+                            if (!q || q == target || !validTarget(q, me, COORDS(me))) continue;
+                            float a2 = crossAngle(q, cam2, rot2);
+                            if (a2 < bestA2) { bestA2 = a2; pick = q; }
+                        }
+                        float curA2 = crossAngle(target, cam2, rot2);
+                        if (pick && bestA2 < curA2) {
+                            logLine("Switched to the target you steered onto");
+                            target = pick; badSince = 0; ffValid = false; iy = ip = 0;
+                            continue;
+                        }
+                    }
+                }
                 else logLine("Nudge: holding your adjustment");
             }
             if (nudgeY0 != 0 || nudgeP0 != 0) {
@@ -1206,7 +1228,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.45 loaded");
+    logLine("NeckLock core 1.46 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1232,7 +1254,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.45 (single file) loaded");
+        logLine("NeckLock 1.46 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

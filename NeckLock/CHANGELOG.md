@@ -2,6 +2,10 @@
 
 Short summaries of each update. Newest first.
 
+## 1.46
+- Switch targets with the aim stick: steer well off your target and let go, and it locks what you're now pointing at. Small pushes still fine-adjust.
+- Stick adjusting now works on horseback too.
+
 ## 1.45
 - Narrower lock-on circle (12°), so it takes what you're actually pointing at.
 - Bigger game first: a distant deer wins over a sparrow or crow near the crosshair.
