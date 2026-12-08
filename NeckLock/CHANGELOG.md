@@ -2,6 +2,10 @@
 
 Short summaries of each update. Newest first.
 
+## 1.50
+- Birds in flight are aimed at the body (a songbird's head is about 2 cm).
+- Snappier tracking on birds, and a little more lead on them from horseback.
+
 ## 1.49
 - Quicker tracking on small animals (rabbits, squirrels), so the aim doesn't trail behind them when they zig-zag.
 
