@@ -214,7 +214,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -483,6 +483,7 @@ static void loadSettings() {
     S.snakeSmoothMs = clampi((int)GetPrivateProfileIntA(s, "SnakeSmoothingMs", 400, g_iniPath), 0, 1000);
     g_ridOff = clampi((int)GetPrivateProfileIntA(s, "IgnoreRiderlessHorseSeconds", 120, g_iniPath), 0, 3600);
     { char sb2[16]; GetPrivateProfileStringA(s, "SmallAnimalAimAt", "Head", sb2, sizeof(sb2), g_iniPath); S.smallBody = ieq(sb2, "Body") ? 1 : 0; }
+    S.smallSmoothMs = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalSmoothingMs", 80, g_iniPath), 0, 1000);
     S.stickSwitch = (int)GetPrivateProfileIntA(s, "SwitchTargetWithStick", 1, g_iniPath);
     S.smallPenaltyPct = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalPriorityPenaltyPercent", 200, g_iniPath), 100, 500);
     S.holdHorsePct = clampi((int)GetPrivateProfileIntA(s, "HoldOnPointStrengthOnHorse", 10, g_iniPath), 0, 200);
@@ -1052,6 +1053,8 @@ static void scriptMain() {
         }
         // Distant people are animated less often, so their bones move in small steps: smooth more with distance
         int smNow = isHuman ? S.smoothMs : (snake ? S.snakeSmoothMs : (flying ? S.birdSmoothMs : S.animalSmoothMs));
+        // small animals dart and zig-zag: heavy smoothing leaves the aim trailing behind them
+        if (!isHuman && !snake && !flying && S.smallSmoothMs > 0 && isSmallAnimal(target) && S.smallSmoothMs < smNow) smNow = S.smallSmoothMs;
         if (S.farSmoothMs > smNow) {
             float t = (dist - 10.0f) / 50.0f; if (t < 0) t = 0; if (t > 1) t = 1;          // 10 m -> 60 m
             smNow = smNow + (int)((float)(S.farSmoothMs - smNow) * t);
@@ -1247,7 +1250,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.48 loaded");
+    logLine("NeckLock core 1.49 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1273,7 +1276,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.48 (single file) loaded");
+        logLine("NeckLock 1.49 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.49
+- Quicker tracking on small animals (rabbits, squirrels), so the aim doesn't trail behind them when they zig-zag.
+
 ## 1.48
 - New AimAt=Mix for people: head, neck or a shoulder, a new spot after every shot (now the default).
 - Small animals back to head shots - a clean head shot with the right weapon is what gives a perfect pelt.
