@@ -207,7 +207,7 @@ static void drawText(const char* text, float x, float y, int r, int g, int b, fl
 }
 
 // ---------------------------------------------------------------- settings
-enum { AIM_NECK, AIM_CHEST, AIM_HEAD };
+enum { AIM_NECK, AIM_CHEST, AIM_HEAD, AIM_LSHOULDER, AIM_RSHOULDER, AIM_MIX };
 struct Settings {
     int startEnabled, toggleKey, aimKey, padAim, nPadAim, nPadToggle, padToggleHoldMs;
     u32 padAimHash[4], padToggleHash[4];
@@ -437,14 +437,14 @@ static void loadSettings() {
     S.toggleKey    = (int)GetPrivateProfileIntA(s, "ToggleKey", 0x76, g_iniPath);      // F7
     S.aimKey       = (int)GetPrivateProfileIntA(s, "AimKey", 0x02, g_iniPath);         // right mouse
     char buf[64]; GetPrivateProfileStringA(s, "AimAt", "Neck", buf, sizeof(buf), g_iniPath);
-    S.aimAt = ieq(buf, "Head") ? AIM_HEAD : (ieq(buf, "UpperChest") || ieq(buf, "Chest")) ? AIM_CHEST : AIM_NECK;
+    S.aimAt = ieq(buf, "Mix") ? AIM_MIX : ieq(buf, "Head") ? AIM_HEAD : (ieq(buf, "UpperChest") || ieq(buf, "Chest")) ? AIM_CHEST : AIM_NECK;
     S.smoothness   = clampi((int)GetPrivateProfileIntA(s, "Smoothness", 15, g_iniPath), 1, 100);
     GetPrivateProfileStringA(s, "Deadzone", "0.05", buf, sizeof(buf), g_iniPath);
     S.deadzone     = parseFloat(buf, 0.05f); if (S.deadzone < 0) S.deadzone = 0; if (S.deadzone > 2) S.deadzone = 2;
     S.fov          = clampi((int)GetPrivateProfileIntA(s, "FovDegrees", 15, g_iniPath), 1, 90);
     S.maxDist      = clampi((int)GetPrivateProfileIntA(s, "MaxDistance", 100, g_iniPath), 5, 500);
     GetPrivateProfileStringA(s, "FarAimAt", "UpperChest", buf, sizeof(buf), g_iniPath);
-    S.farAimAt = ieq(buf, "Head") ? AIM_HEAD : ieq(buf, "Neck") ? AIM_NECK : AIM_CHEST;
+    S.farAimAt = ieq(buf, "Mix") ? AIM_MIX : ieq(buf, "Head") ? AIM_HEAD : ieq(buf, "Neck") ? AIM_NECK : AIM_CHEST;
     GetPrivateProfileStringA(s, "AnimalAimAt", "Head", buf, sizeof(buf), g_iniPath);
     S.animalAimAt = ieq(buf, "Neck") ? AIM_NECK : (ieq(buf, "UpperChest") || ieq(buf, "Chest")) ? AIM_CHEST : AIM_HEAD;
     S.smoothMs     = clampi((int)GetPrivateProfileIntA(s, "TargetSmoothingMs", 90, g_iniPath), 0, 500);
@@ -482,7 +482,7 @@ static void loadSettings() {
       S.snakeMode = ieq(sb, "Head") ? 1 : ieq(sb, "Body") ? 2 : 0; }
     S.snakeSmoothMs = clampi((int)GetPrivateProfileIntA(s, "SnakeSmoothingMs", 400, g_iniPath), 0, 1000);
     g_ridOff = clampi((int)GetPrivateProfileIntA(s, "IgnoreRiderlessHorseSeconds", 120, g_iniPath), 0, 3600);
-    { char sb2[16]; GetPrivateProfileStringA(s, "SmallAnimalAimAt", "Body", sb2, sizeof(sb2), g_iniPath); S.smallBody = ieq(sb2, "Body") ? 1 : 0; }
+    { char sb2[16]; GetPrivateProfileStringA(s, "SmallAnimalAimAt", "Head", sb2, sizeof(sb2), g_iniPath); S.smallBody = ieq(sb2, "Body") ? 1 : 0; }
     S.stickSwitch = (int)GetPrivateProfileIntA(s, "SwitchTargetWithStick", 1, g_iniPath);
     S.smallPenaltyPct = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalPriorityPenaltyPercent", 200, g_iniPath), 100, 500);
     S.holdHorsePct = clampi((int)GetPrivateProfileIntA(s, "HoldOnPointStrengthOnHorse", 10, g_iniPath), 0, 200);
@@ -519,13 +519,13 @@ static void loadSettings() {
     S.padToggleHoldMs = clampi((int)GetPrivateProfileIntA(s, "ControllerToggleHoldMs", 1000, g_iniPath), 0, 5000);
 
     char m[300]; m[0] = 0;
-    scat(m, "Settings: aimAt=", 300); scat(m, S.aimAt == AIM_HEAD ? "Head" : S.aimAt == AIM_CHEST ? "UpperChest" : "Neck", 300);
+    scat(m, "Settings: aimAt=", 300); scat(m, S.aimAt == AIM_MIX ? "Mix" : S.aimAt == AIM_HEAD ? "Head" : S.aimAt == AIM_CHEST ? "UpperChest" : "Neck", 300);
     scat(m, " smoothness=", 300); sint(m, S.smoothness, 300);
     scat(m, " deadzone(x1000)=", 300); sint(m, (long long)(S.deadzone * 1000), 300);
     scat(m, " fov=", 300); sint(m, S.fov, 300);
     scat(m, " maxDist=", 300); sint(m, S.maxDist, 300);
     scat(m, " farDist=", 300); sint(m, S.farDist, 300);
-    scat(m, " farAimAt=", 300); scat(m, S.farAimAt == AIM_HEAD ? "Head" : S.farAimAt == AIM_CHEST ? "UpperChest" : "Neck", 300);
+    scat(m, " farAimAt=", 300); scat(m, S.farAimAt == AIM_MIX ? "Mix" : S.farAimAt == AIM_HEAD ? "Head" : S.farAimAt == AIM_CHEST ? "UpperChest" : "Neck", 300);
     scat(m, " maxTurn=", 300); sint(m, (long long)S.maxTurn, 300);
     scat(m, " rampMs=", 300); sint(m, S.rampMs, 300);
     scat(m, " animalAimAt=", 300); scat(m, S.animalAimAt == AIM_HEAD ? "Head" : S.animalAimAt == AIM_CHEST ? "UpperChest" : "Neck", 300);
@@ -562,9 +562,12 @@ static void loadSettings() {
 static const char* NECK_BONES[]  = { "SKEL_Neck1", "SKEL_Neck0", "SKEL_Neck", "SKEL_Spine3", "SKEL_Head", 0 };
 static const char* CHEST_BONES[] = { "SKEL_Spine3", "SKEL_Spine2", "SKEL_Neck1", "SKEL_Spine1", 0 };
 static const char* HEAD_BONES[]  = { "SKEL_Head", "SKEL_Neck1", "SKEL_Spine3", 0 };
+static const char* LSHOULDER_BONES[] = { "SKEL_L_Clavicle", "SKEL_L_UpperArm", "SKEL_Spine3", 0 };
+static const char* RSHOULDER_BONES[] = { "SKEL_R_Clavicle", "SKEL_R_UpperArm", "SKEL_Spine3", 0 };
 
 static bool aimPoint(int ped, V3* out, const char** used, int mode) {
-    const char** list = mode == AIM_HEAD ? HEAD_BONES : mode == AIM_CHEST ? CHEST_BONES : NECK_BONES;
+    const char** list = mode == AIM_HEAD ? HEAD_BONES : mode == AIM_CHEST ? CHEST_BONES :
+                        mode == AIM_LSHOULDER ? LSHOULDER_BONES : mode == AIM_RSHOULDER ? RSHOULDER_BONES : NECK_BONES;
     for (int i = 0; list[i]; i++) {
         int idx = BONE_INDEX(ped, list[i]);
         if (idx >= 0) { *out = BONE_POS(ped, idx); if (out->x != 0 || out->y != 0 || out->z != 0) { *used = list[i]; return true; } }
@@ -719,7 +722,7 @@ static float crossAngle(int p, V3 cam, V3 rot) {
     V3 c = COORDS(p);
     angleTo(cam, rot, c, &ey, &ep); a = sqrtf_(ey * ey + ep * ep);
     V3 pt; const char* bn;
-    aimPoint(p, &pt, &bn, IS_PED_HUMAN(p) ? S.aimAt : S.animalAimAt);
+    aimPoint(p, &pt, &bn, IS_PED_HUMAN(p) ? (S.aimAt == AIM_MIX ? AIM_NECK : S.aimAt) : S.animalAimAt);
     angleTo(cam, rot, pt, &ey, &ep); b = sqrtf_(ey * ey + ep * ep);
     return a < b ? a : b;
 }
@@ -892,7 +895,7 @@ static void scriptMain() {
             if (!validTarget(target, me, myPos, false)) why = "gone/dead/out of range";
             else {
                 V3 pt; const char* b; float ey, ep;
-                aimPoint(target, &pt, &b, IS_PED_HUMAN(target) ? S.aimAt : S.animalAimAt); angleTo(cam, rot, pt, &ey, &ep);
+                aimPoint(target, &pt, &b, IS_PED_HUMAN(target) ? (S.aimAt == AIM_MIX ? AIM_NECK : S.aimAt) : S.animalAimAt); angleTo(cam, rot, pt, &ey, &ep);
                 bool off = sqrtf_(ey * ey + ep * ep) > S.fov * 2.0f;
                 bool hidden = S.visibleOnly && !HAS_CLEAR_LOS(me, target);
                 if (off || hidden) {
@@ -1035,6 +1038,18 @@ static void scriptMain() {
         if (target != farTarget) { farTarget = target; isFar = S.farDist > 0 && dist > (float)S.farDist; }
         else if (S.farDist > 0) { if (!isFar && dist > (float)S.farDist + 2.0f) isFar = true; else if (isFar && dist < (float)S.farDist - 2.0f) isFar = false; }
         int mode = !isHuman ? S.animalAimAt : (isFar ? S.farAimAt : S.aimAt);
+        // Mix (people, for fun): head, neck or a shoulder - a new spot for each lock and after every shot
+        if (mode == AIM_MIX) {
+            static int mixTarget = 0, mixPart = AIM_NECK; static DWORD mixShot = 0; static u32 rng = 0x9E3779B9u;
+            if (target != mixTarget || g_lastFire != mixShot) {
+                rng ^= GetTickCount() * 2654435761u; rng = rng * 1664525u + 1013904223u;
+                static const int parts[4] = { AIM_HEAD, AIM_NECK, AIM_LSHOULDER, AIM_RSHOULDER };
+                int np = parts[(rng >> 16) % 4];
+                if (np == mixPart) np = parts[((rng >> 16) + 1) % 4];      // always move somewhere new
+                mixPart = np; mixTarget = target; mixShot = g_lastFire;
+            }
+            mode = mixPart;
+        }
         // Distant people are animated less often, so their bones move in small steps: smooth more with distance
         int smNow = isHuman ? S.smoothMs : (snake ? S.snakeSmoothMs : (flying ? S.birdSmoothMs : S.animalSmoothMs));
         if (S.farSmoothMs > smNow) {
@@ -1232,7 +1247,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.47 loaded");
+    logLine("NeckLock core 1.48 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1258,7 +1273,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.47 (single file) loaded");
+        logLine("NeckLock 1.48 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

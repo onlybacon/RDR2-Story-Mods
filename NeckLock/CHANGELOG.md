@@ -2,6 +2,10 @@
 
 Short summaries of each update. Newest first.
 
+## 1.48
+- New AimAt=Mix for people: head, neck or a shoulder, a new spot after every shot (now the default).
+- Small animals back to head shots - a clean head shot with the right weapon is what gives a perfect pelt.
+
 ## 1.47
 - Small animals on the ground (rabbits, squirrels…) are aimed at the body, a much bigger target when they dart about. Big game keeps head shots.
 
