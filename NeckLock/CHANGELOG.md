@@ -3,7 +3,7 @@
 Short summaries of each update. Newest first.
 
 ## 1.45
-- Narrower lock-on circle (10°), so it takes what you're actually pointing at.
+- Narrower lock-on circle (12°), so it takes what you're actually pointing at.
 - Bigger game first: a distant deer wins over a sparrow or crow near the crosshair.
 
 ## 1.44
