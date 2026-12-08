@@ -214,7 +214,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -391,7 +391,7 @@ static const char* SMALL_ANIMALS[] = { "A_C_MUSKRAT_01", "A_C_RAT_01", "A_C_SQUI
     "A_C_FROGBULL_01", "A_C_RABBIT_01", "A_C_SKUNK_01", "A_C_POSSUM_01", "A_C_RACCOON_01", "A_C_BADGER_01", "A_C_ARMADILLO_01",
     "A_C_IGUANA_01", "A_C_IGUANADESERT_01", "A_C_GILAMONSTER_01", "A_C_CRAB_01", "A_C_TURTLESNAPPING_01", "A_C_BEAVER_01",
     "A_C_BAT_01", "A_C_CHICKEN_01", "A_C_ROOSTER_01", "A_C_DUCK_01", "A_C_QUAIL_01", "A_C_PHEASANT_01", "A_C_PRAIRIECHICKEN_01",
-    "A_C_CAT_01", "A_C_SONGBIRD_01", "A_C_SPARROW_01", "A_C_ROBIN_01", "A_C_BLUEJAY_01", "A_C_CARDINAL_01", "A_C_CROW_01",
+    "A_C_CAT_01", "A_C_SONGBIRD_01", "A_C_SPARROW_01", "A_C_ROBIN_01", "A_C_BLUEJAY_01", "A_C_CARDINAL_01", "A_C_CROW_01", "A_C_RAVEN_01", "A_C_SEAGULL_01", "A_C_PARROT_01", "A_C_LOON_01",
     "A_C_PIGEON", "A_C_ORIOLE_01", "A_C_WOODPECKER_01", "A_C_WOODPECKER_02", "A_C_CEDARWAXWING_01", "A_C_CAROLINAPARAKEET_01" };
 static u32 g_smallHash[64]; static int g_nSmall = 0;
 static bool isSmallAnimal(int p) {
@@ -482,6 +482,7 @@ static void loadSettings() {
       S.snakeMode = ieq(sb, "Head") ? 1 : ieq(sb, "Body") ? 2 : 0; }
     S.snakeSmoothMs = clampi((int)GetPrivateProfileIntA(s, "SnakeSmoothingMs", 400, g_iniPath), 0, 1000);
     g_ridOff = clampi((int)GetPrivateProfileIntA(s, "IgnoreRiderlessHorseSeconds", 120, g_iniPath), 0, 3600);
+    S.smallPenaltyPct = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalPriorityPenaltyPercent", 200, g_iniPath), 100, 500);
     S.holdHorsePct = clampi((int)GetPrivateProfileIntA(s, "HoldOnPointStrengthOnHorse", 10, g_iniPath), 0, 200);
     S.levelAfterLock = (int)GetPrivateProfileIntA(s, "LevelCameraAfterLock", 1, g_iniPath);
     S.animalNearHorseCm = clampi((int)GetPrivateProfileIntA(s, "AnimalGentleZoneOnHorseCm", 60, g_iniPath), 0, 500);
@@ -934,6 +935,10 @@ static void scriptMain() {
                 if (p == target || !validTarget(p, me, myPos)) continue;
                 if (inFight && !IS_PED_HUMAN(p) && !IS_PED_IN_COMBAT(p, me)) continue;
                 float a = crossAngle(p, cam, rot);
+                // Bigger game first: small animals and birds count as farther from the crosshair than they are,
+                // so a distant deer isn't lost to a sparrow or crow that happens to sit nearer the crosshair
+                if (!IS_PED_HUMAN(p) && !IS_PED_IN_COMBAT(p, me) && S.smallPenaltyPct > 100 && isSmallAnimal(p))
+                    a *= (float)S.smallPenaltyPct / 100.0f;
                 if (a < best) { best = a; bestP = p; }
                 if (IS_PED_HUMAN(p)) {
                     if (a < bestH) { bestH = a; bestHP = p; }
@@ -1201,7 +1206,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.44 loaded");
+    logLine("NeckLock core 1.45 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1227,7 +1232,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.44 (single file) loaded");
+        logLine("NeckLock 1.45 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
