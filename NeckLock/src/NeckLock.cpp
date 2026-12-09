@@ -214,7 +214,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -484,6 +484,7 @@ static void loadSettings() {
     g_ridOff = clampi((int)GetPrivateProfileIntA(s, "IgnoreRiderlessHorseSeconds", 120, g_iniPath), 0, 3600);
     { char sb2[16]; GetPrivateProfileStringA(s, "SmallAnimalAimAt", "Head", sb2, sizeof(sb2), g_iniPath); S.smallBody = ieq(sb2, "Body") ? 1 : 0; }
     { char bb[16]; GetPrivateProfileStringA(s, "FlyingBirdAimAt", "Body", bb, sizeof(bb), g_iniPath); S.birdBody = ieq(bb, "Body") ? 1 : 0; }
+    S.animalHorseLeadMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHorsebackLeadMs", 90, g_iniPath), 0, 400);
     S.smallSmoothMs = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalSmoothingMs", 80, g_iniPath), 0, 1000);
     S.stickSwitch = (int)GetPrivateProfileIntA(s, "SwitchTargetWithStick", 1, g_iniPath);
     S.smallPenaltyPct = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalPriorityPenaltyPercent", 200, g_iniPath), 100, 500);
@@ -1102,6 +1103,9 @@ static void scriptMain() {
         float relT    = snake ? 0.0f : ((float)S.latencyMs / 1000.0f + S.lead * 0.016f * extraScale);
         // Flying birds from the saddle: the camera trails behind them (no follow-through for birds), so lead a little
         if (flying) relT += (float)(IS_PED_ON_MOUNT(me) ? S.birdHorseLeadMs : S.birdFootLeadMs) / 1000.0f;   // on foot too, a little less
+        // Animals on the ground while you ride: your own movement makes the aim trail behind them (it showed as a
+        // steady miss to one side). Lead by your relative motion.
+        else if (!isHuman && !snake && S.animalHorseLeadMs > 0 && IS_PED_ON_MOUNT(me)) relT += (float)S.animalHorseLeadMs / 1000.0f;
         float arrowT = 0.0f;
         if (S.arrowSpeed > 0 && holdingBow(me)) { arrowT = dist / (float)S.arrowSpeed; if (!snake) relT += arrowT; }
         V3 rel = fVel; rel.x -= myVel.x; rel.y -= myVel.y;
@@ -1253,7 +1257,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.50 loaded");
+    logLine("NeckLock core 1.51 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1279,7 +1283,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.50 (single file) loaded");
+        logLine("NeckLock 1.51 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

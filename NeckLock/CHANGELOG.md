@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.51
+- From horseback, animals on the ground are led by your own movement, so shots no longer trail to one side.
+
 ## 1.50
 - Birds in flight are aimed at the body (a songbird's head is about 2 cm).
 - Snappier tracking on birds, and a little more lead on them from horseback.
