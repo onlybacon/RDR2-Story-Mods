@@ -750,7 +750,7 @@ static int  ENTITY_HEALTH(int e) { return I(NC(0x82368787EA73C0F7ULL, (u64)e)); 
 // crosshair and the target's real aim point (no lead), in cm on the target - i.e. where the bullet would go.
 struct Tel {
     int target; const char* kind; DWORD start, settledAt; int frames, settledFrames;
-    float distStart, distEnd, sumErrCm, maxErrCmSettled, sumSpeed; int mounted;
+    float distStart, distEnd, sumErrCm, maxErrCmSettled, sumSpeed, sumYCm, sumPCm; int mounted;
     int flipsY, flipsP; float lastY, lastP; int shots, hits, nudges;
 };
 static Tel T;
@@ -764,6 +764,7 @@ static void telFlush(DWORD now) {
     scat(m, " ms=", 300); sint(m, (long long)(now - T.start), 300);
     scat(m, " settle=", 300); if (T.settledAt) sint(m, (long long)(T.settledAt - T.start), 300); else scat(m, "never", 300);
     scat(m, " avgErrCm=", 300); sint(m, (long long)(T.settledFrames ? T.sumErrCm / T.settledFrames : -1), 300);
+    if (T.settledFrames) { scat(m, " (right=", 300); sint(m, (long long)(T.sumYCm / T.settledFrames), 300); scat(m, " up=", 300); sint(m, (long long)(T.sumPCm / T.settledFrames), 300); scat(m, ")", 300); }
     scat(m, " maxErrCm=", 300); sint(m, (long long)T.maxErrCmSettled, 300);
     float secs = (float)(now - T.start) / 1000.0f; if (secs < 0.1f) secs = 0.1f;
     scat(m, " wobble/s=", 300); sint(m, (long long)(((float)(T.flipsY + T.flipsP)) / secs), 300);
@@ -779,14 +780,14 @@ static void telFrame(int target, const char* kind, float dist, float trueErrDeg,
     if (T.target != target) {
         telFlush(now);
         T.target = target; T.kind = kind; T.start = now; T.settledAt = 0; T.frames = T.settledFrames = 0;
-        T.distStart = dist; T.sumErrCm = 0; T.maxErrCmSettled = 0; T.sumSpeed = 0; T.mounted = mounted ? 1 : 0;
+        T.distStart = dist; T.sumErrCm = 0; T.sumYCm = T.sumPCm = 0; T.maxErrCmSettled = 0; T.sumSpeed = 0; T.mounted = mounted ? 1 : 0;
         T.flipsY = T.flipsP = 0; T.lastY = ey; T.lastP = ep; T.shots = T.hits = T.nudges = 0;
     }
     T.frames++; T.distEnd = dist; T.sumSpeed += relSpeed; if (mounted) T.mounted = 1;
     float errCm = trueErrDeg * 0.017453f * dist * 100.0f;
     if (!T.settledAt && trueErrDeg < 1.0f) T.settledAt = now;
     if (T.settledAt) {
-        T.settledFrames++; T.sumErrCm += errCm; if (errCm > T.maxErrCmSettled) T.maxErrCmSettled = errCm;
+        T.settledFrames++; T.sumErrCm += errCm; T.sumYCm += ey * 0.017453f * dist * 100.0f; T.sumPCm += ep * 0.017453f * dist * 100.0f; if (errCm > T.maxErrCmSettled) T.maxErrCmSettled = errCm;
         // wobble: error changing sign while close to the target = overshooting back and forth / circling
         if (trueErrDeg < 3.0f) {
             if ((ey > 0.05f && T.lastY < -0.05f) || (ey < -0.05f && T.lastY > 0.05f)) T.flipsY++;
@@ -1090,6 +1091,12 @@ static void scriptMain() {
               float am = dt / (0.30f + dt);
               myVel.x += (mv.x - myVel.x) * am; myVel.y += (mv.y - myVel.y) * am;
           } }
+        // Horseback settings (looser hold, gentle zone, steering smoothing) exist for the stride's bobbing. Sitting
+        // still in the saddle there's no bobbing, and the loose settings let the game drag the aim a metre off a
+        // standing animal - so use the on-foot settings until the horse is actually moving.
+        static bool riding = false;
+        { bool mtd0 = IS_PED_ON_MOUNT(me); float sp2 = myVel.x * myVel.x + myVel.y * myVel.y;
+          if (!mtd0) riding = false; else if (!riding && sp2 > 1.5f * 1.5f) riding = true; else if (riding && sp2 < 0.8f * 0.8f) riding = false; }
         if (!havePrev) { fPt = pt; fVel = gv; havePrev = true; }
         else {
             float a = smNow > 0 ? dt / ((float)smNow / 1000.0f + dt) : 1.0f;
@@ -1214,7 +1221,7 @@ static void scriptMain() {
         float nz = S.nearZone;
         if (!isHuman && !flying && S.animalNearCm > 0 && dist > 1.0f) {
             // on horseback the camera jostles with the horse: a tight zone makes it chase every bump (bouncing aim)
-            int zoneCm = IS_PED_ON_MOUNT(me) ? S.animalNearHorseCm : S.animalNearCm;
+            int zoneCm = riding ? S.animalNearHorseCm : S.animalNearCm;
             float capDeg = (float)zoneCm / 100.0f / dist * 57.2958f;
             if (capDeg < nz) nz = capDeg;
         }
@@ -1237,18 +1244,18 @@ static void scriptMain() {
         // it slowly leaks away so it can't wind up and overshoot.
         iy = 0;
         if (recoil) { /* don't let the kick wind up the counter-pull */ }
-        else if (!snake && !flying && (IS_PED_ON_MOUNT(me) ? S.holdHorsePct : S.holdPct) > 0 && err < S.nearZone * 3.0f) {
+        else if (!snake && !flying && (riding ? S.holdHorsePct : S.holdPct) > 0 && err < S.nearZone * 3.0f) {
             ip += ep * dt;
             ip -= ip * dt * 0.8f;                                             // leak
             if (ip > 0.4f) ip = 0.4f; if (ip < -0.4f) ip = -0.4f;
             // on horseback the horse's bobbing winds this up and lets go in turn - with the follow-through that
             // makes the aim swing in arcs, so it's much weaker there
-            float ki = (float)(IS_PED_ON_MOUNT(me) ? S.holdHorsePct : S.holdPct) / 100.0f * 6.0f;
+            float ki = (float)(riding ? S.holdHorsePct : S.holdPct) / 100.0f * 6.0f;
             sp += ip * ki * dt * 60.0f * 0.1f;
         } else { ip = 0; }
-        { int fp = IS_PED_ON_MOUNT(me) ? S.followHorsePct : S.followPct;
+        { int fp = riding ? S.followHorsePct : S.followPct;
           if (!snake && !flying && fp > 0) { float g = (float)fp / 100.0f; sy += ffy * g; sp += ffp * g; } }
-        if (IS_PED_ON_MOUNT(me) && S.horseSteerMs > 0 && !flying) {
+        if (riding && S.horseSteerMs > 0 && !flying) {
             // On horseback the stride bobs the camera every step; smoothing the steering stops NeckLock chasing each bob
             float ah = dt / ((float)S.horseSteerMs / 1000.0f + dt);
             hSy += (sy - hSy) * ah; hSp += (sp - hSp) * ah; sy = hSy; sp = hSp;
@@ -1264,7 +1271,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.53 loaded");
+    logLine("NeckLock core 1.54 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1290,7 +1297,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.53 (single file) loaded");
+        logLine("NeckLock 1.54 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

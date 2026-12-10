@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.54
+- Sitting still on your horse, the aim now holds as firmly as on foot (it was drifting about a metre off standing animals).
+
 ## 1.53
 - Mix aim (people): the spot now moves only after you stop shooting for a second, never between quick shots.
 
