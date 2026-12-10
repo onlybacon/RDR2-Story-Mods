@@ -2,6 +2,11 @@
 
 Short summaries of each update. Newest first.
 
+## 1.52
+- Steadier aim on animals from horseback: their stride no longer shakes the crosshair.
+- Mix aim (people) keeps the same spot during rapid fire instead of jumping between head and shoulders.
+- Snappier tracking on birds.
+
 ## 1.51
 - From horseback, animals on the ground are led by your own movement, so shots no longer trail to one side.
 

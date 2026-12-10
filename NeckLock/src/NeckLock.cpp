@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
 // NeckLock — native RDR2 aim assist (ScriptHookRDR2 .asi, no .NET needed)
 //
 // Hold the aim key (right mouse by default) and the camera is pulled onto the
@@ -214,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -485,6 +484,7 @@ static void loadSettings() {
     { char sb2[16]; GetPrivateProfileStringA(s, "SmallAnimalAimAt", "Head", sb2, sizeof(sb2), g_iniPath); S.smallBody = ieq(sb2, "Body") ? 1 : 0; }
     { char bb[16]; GetPrivateProfileStringA(s, "FlyingBirdAimAt", "Body", bb, sizeof(bb), g_iniPath); S.birdBody = ieq(bb, "Body") ? 1 : 0; }
     S.animalHorseLeadMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHorsebackLeadMs", 90, g_iniPath), 0, 400);
+    S.mixHoldMs = clampi((int)GetPrivateProfileIntA(s, "MixHoldDuringRapidFireMs", 1200, g_iniPath), 0, 5000);
     S.smallSmoothMs = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalSmoothingMs", 80, g_iniPath), 0, 1000);
     S.stickSwitch = (int)GetPrivateProfileIntA(s, "SwitchTargetWithStick", 1, g_iniPath);
     S.smallPenaltyPct = clampi((int)GetPrivateProfileIntA(s, "SmallAnimalPriorityPenaltyPercent", 200, g_iniPath), 100, 500);
@@ -1043,13 +1043,16 @@ static void scriptMain() {
         int mode = !isHuman ? S.animalAimAt : (isFar ? S.farAimAt : S.aimAt);
         // Mix (people, for fun): head, neck or a shoulder - a new spot for each lock and after every shot
         if (mode == AIM_MIX) {
-            static int mixTarget = 0, mixPart = AIM_NECK; static DWORD mixShot = 0; static u32 rng = 0x9E3779B9u;
+            static int mixTarget = 0, mixPart = AIM_NECK; static DWORD mixShot = 0, mixAt = 0; static u32 rng = 0x9E3779B9u;
+            // during rapid fire keep the same spot: jumping head->shoulder between quick shots made every shot land mid-move
+            bool newShot = g_lastFire != mixShot;
+            if (newShot && target == mixTarget && S.mixHoldMs > 0 && (int)(now - mixAt) < S.mixHoldMs) { mixShot = g_lastFire; }
             if (target != mixTarget || g_lastFire != mixShot) {
                 rng ^= GetTickCount() * 2654435761u; rng = rng * 1664525u + 1013904223u;
                 static const int parts[4] = { AIM_HEAD, AIM_NECK, AIM_LSHOULDER, AIM_RSHOULDER };
                 int np = parts[(rng >> 16) % 4];
                 if (np == mixPart) np = parts[((rng >> 16) + 1) % 4];      // always move somewhere new
-                mixPart = np; mixTarget = target; mixShot = g_lastFire;
+                mixPart = np; mixTarget = target; mixShot = g_lastFire; mixAt = now;
             }
             mode = mixPart;
         }
@@ -1091,7 +1094,10 @@ static void scriptMain() {
         else {
             float a = smNow > 0 ? dt / ((float)smNow / 1000.0f + dt) : 1.0f;
             fPt.x += (pt.x - fPt.x) * a; fPt.y += (pt.y - fPt.y) * a; fPt.z += (pt.z - fPt.z) * a;
-            float av = dt / (0.06f + dt);
+            // Animals' speed jitters with every stride (worst while you ride); that jitter gets multiplied by the
+            // smoothing and lead times below and shook the aim. Average it over longer for animals on the ground.
+            float vTau = (!isHuman && !flying && !snake) ? (IS_PED_ON_MOUNT(me) ? 0.25f : 0.15f) : 0.06f;
+            float av = dt / (vTau + dt);
             fVel.x += (gv.x - fVel.x) * av; fVel.y += (gv.y - fVel.y) * av; fVel.z += (gv.z - fVel.z) * av;
         }
         // 1) The smoothed position lags the target's movement OVER THE GROUND - make that up with its own velocity.
@@ -1112,7 +1118,8 @@ static void scriptMain() {
         V3 aim = fPt;
         aim.x += fVel.x * smoothT + rel.x * relT;
         aim.y += fVel.y * smoothT + rel.y * relT;
-        aim.z += fVel.z * (smoothT + relT);
+        // ground animals: up/down speed is only their gait bobbing - leading it just bounces the aim
+        if (isHuman || flying || snake) aim.z += fVel.z * (smoothT + relT);
         if (arrowT > 0) aim.z += 0.5f * 9.81f * arrowT * arrowT * (float)S.arrowDropPct / 100.0f;
 
         float ey, ep; angleTo(cam, rot, aim, &ey, &ep);
@@ -1257,7 +1264,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.51 loaded");
+    logLine("NeckLock core 1.52 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1283,7 +1290,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.51 (single file) loaded");
+        logLine("NeckLock 1.52 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
