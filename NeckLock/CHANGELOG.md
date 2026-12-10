@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.53
+- Mix aim (people): the spot now moves only after you stop shooting for a second, never between quick shots.
+
 ## 1.52
 - Steadier aim on animals from horseback: their stride no longer shakes the crosshair.
 - Mix aim (people) keeps the same spot during rapid fire instead of jumping between head and shoulders.

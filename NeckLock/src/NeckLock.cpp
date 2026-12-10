@@ -1041,18 +1041,18 @@ static void scriptMain() {
         if (target != farTarget) { farTarget = target; isFar = S.farDist > 0 && dist > (float)S.farDist; }
         else if (S.farDist > 0) { if (!isFar && dist > (float)S.farDist + 2.0f) isFar = true; else if (isFar && dist < (float)S.farDist - 2.0f) isFar = false; }
         int mode = !isHuman ? S.animalAimAt : (isFar ? S.farAimAt : S.aimAt);
-        // Mix (people, for fun): head, neck or a shoulder - a new spot for each lock and after every shot
+        // Mix (people, for fun): head, neck or a shoulder - a new spot for each lock and after each burst of shots
         if (mode == AIM_MIX) {
-            static int mixTarget = 0, mixPart = AIM_NECK; static DWORD mixShot = 0, mixAt = 0; static u32 rng = 0x9E3779B9u;
-            // during rapid fire keep the same spot: jumping head->shoulder between quick shots made every shot land mid-move
-            bool newShot = g_lastFire != mixShot;
-            if (newShot && target == mixTarget && S.mixHoldMs > 0 && (int)(now - mixAt) < S.mixHoldMs) { mixShot = g_lastFire; }
-            if (target != mixTarget || g_lastFire != mixShot) {
+            static int mixTarget = 0, mixPart = AIM_NECK; static DWORD mixShot = 0; static u32 rng = 0x9E3779B9u;
+            // After a shot, the spot moves only once you've stopped firing for MixHold ms. While you keep shooting
+            // it stays put - moving it between quick shots made the next shot fire mid-move.
+            bool burstOver = g_lastFire != mixShot && (S.mixHoldMs <= 0 || (int)(now - g_lastFire) >= S.mixHoldMs);
+            if (target != mixTarget || burstOver) {
                 rng ^= GetTickCount() * 2654435761u; rng = rng * 1664525u + 1013904223u;
                 static const int parts[4] = { AIM_HEAD, AIM_NECK, AIM_LSHOULDER, AIM_RSHOULDER };
                 int np = parts[(rng >> 16) % 4];
                 if (np == mixPart) np = parts[((rng >> 16) + 1) % 4];      // always move somewhere new
-                mixPart = np; mixTarget = target; mixShot = g_lastFire; mixAt = now;
+                mixPart = np; mixTarget = target; mixShot = g_lastFire;
             }
             mode = mixPart;
         }
@@ -1264,7 +1264,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.52 loaded");
+    logLine("NeckLock core 1.53 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1290,7 +1290,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.52 (single file) loaded");
+        logLine("NeckLock 1.53 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
