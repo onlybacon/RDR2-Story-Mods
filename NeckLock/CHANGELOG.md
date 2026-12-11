@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.56
+- Small animals (rabbits, squirrels): the aim settles right on the head instead of sitting 10-20 cm off it.
+
 ## 1.55
 - Animals up close (charging boars, wolves) are tracked more quickly, so the aim stops swinging behind them.
 
