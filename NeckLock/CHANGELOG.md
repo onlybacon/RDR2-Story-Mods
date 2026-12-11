@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.59
+- Big game: the aim follows the animal's body and eases onto the head, so grazing and head turns no longer bounce the crosshair (AnimalHeadSettleMs, default 350; 0 = old behaviour).
+
 ## 1.58
 - Running animals that zig-zag (boars): the aim no longer swings side to side trying to predict them (new AnimalMaxLeadCm, default 50).
 
