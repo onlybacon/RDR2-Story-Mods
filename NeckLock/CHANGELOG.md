@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.55
+- Animals up close (charging boars, wolves) are tracked more quickly, so the aim stops swinging behind them.
+
 ## 1.54
 - Sitting still on your horse, the aim now holds as firmly as on foot (it was drifting about a metre off standing animals).
 

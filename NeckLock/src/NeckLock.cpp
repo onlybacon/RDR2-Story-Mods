@@ -1061,6 +1061,12 @@ static void scriptMain() {
         int smNow = isHuman ? S.smoothMs : (snake ? S.snakeSmoothMs : (flying ? S.birdSmoothMs : S.animalSmoothMs));
         // small animals dart and zig-zag: heavy smoothing leaves the aim trailing behind them
         if (!isHuman && !snake && !flying && S.smallSmoothMs > 0 && isSmallAnimal(target) && S.smallSmoothMs < smNow) smNow = S.smallSmoothMs;
+        // Animals up close (a boar or wolf charging you): long smoothing leaves the aim swinging behind them as
+        // they cut across your view. Ease it down to the small-animal value between 30 m and 10 m.
+        if (!isHuman && !snake && !flying && S.smallSmoothMs > 0 && smNow > S.smallSmoothMs && dist < 30.0f) {
+            float t = (dist - 10.0f) / 20.0f; if (t < 0) t = 0;
+            smNow = S.smallSmoothMs + (int)((float)(smNow - S.smallSmoothMs) * t);
+        }
         if (S.farSmoothMs > smNow) {
             float t = (dist - 10.0f) / 50.0f; if (t < 0) t = 0; if (t > 1) t = 1;          // 10 m -> 60 m
             smNow = smNow + (int)((float)(S.farSmoothMs - smNow) * t);
@@ -1104,6 +1110,7 @@ static void scriptMain() {
             // Animals' speed jitters with every stride (worst while you ride); that jitter gets multiplied by the
             // smoothing and lead times below and shook the aim. Average it over longer for animals on the ground.
             float vTau = (!isHuman && !flying && !snake) ? (IS_PED_ON_MOUNT(me) ? 0.25f : 0.15f) : 0.06f;
+            if (vTau > 0.08f && dist < 25.0f) { float t = (dist - 8.0f) / 17.0f; if (t < 0) t = 0; vTau = 0.08f + (vTau - 0.08f) * t; }   // close: react faster
             float av = dt / (vTau + dt);
             fVel.x += (gv.x - fVel.x) * av; fVel.y += (gv.y - fVel.y) * av; fVel.z += (gv.z - fVel.z) * av;
         }
@@ -1271,7 +1278,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.54 loaded");
+    logLine("NeckLock core 1.55 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1297,7 +1304,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.54 (single file) loaded");
+        logLine("NeckLock 1.55 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
