@@ -249,6 +249,7 @@ static void scriptMain() {
     int normal = MS_PER_MINUTE_GET(); if (normal < 250 || normal > 60000) normal = 2000;
     { char m[96]; m[0] = 0; scat(m, "Game's normal speed: ", 96); sint(m, normal, 96); scat(m, " ms per game minute", 96); logLine(m); }
     bool on = S.startOn != 0, keyWas = false, applied = false;
+    int oldMs = 0;
     int lastCheck = 0, msgUntil = 0; char msg[64]; msg[0] = 0;
     for (;;) {
         wait(0);
@@ -257,6 +258,7 @@ static void scriptMain() {
         bool k = keyDown(S.toggleKey);
         if (k && !keyWas) {
             on = !on; lastCheck = 0;
+            if (on) { oldMs = S.msPerMin; loadSettings(); }      // turning it on re-reads SlowTime.ini (no restart needed)
             msg[0] = 0; scat(msg, on ? "Slow time: on" : "Slow time: off (normal speed)", 64); msgUntil = now + 2000;
             logLine(on ? "Slow time ON" : "Slow time OFF");
         }
@@ -267,7 +269,7 @@ static void scriptMain() {
         int target = want ? S.msPerMin : normal;
         int cur = MS_PER_MINUTE_GET();
         if (cur != target) {
-            if (want && cur != S.msPerMin && cur != normal && cur >= 250 && cur <= 60000) normal = cur;   // remember the game's own value
+            if (want && cur != S.msPerMin && cur != oldMs && cur != normal && cur >= 250 && cur <= 60000) normal = cur;   // remember the game's own value
             MS_PER_MINUTE_SET(target);
             if (want != applied) { logLine(want ? "Clock slowed" : "Clock back to normal"); applied = want; }
         }
@@ -278,7 +280,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("SlowTime 0.1 loaded");
+        logLine("SlowTime 0.2 loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
