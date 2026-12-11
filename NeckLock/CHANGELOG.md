@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.58
+- Running animals that zig-zag (boars): the aim no longer swings side to side trying to predict them (new AnimalMaxLeadCm, default 50).
+
 ## 1.57
 - Snake head lock (SnakeAim=Head) no longer aims a few cm into the ground, and settles tighter on the head.
 
