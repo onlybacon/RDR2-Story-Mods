@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.57
+- Snake head lock (SnakeAim=Head) no longer aims a few cm into the ground, and settles tighter on the head.
+
 ## 1.56
 - Small animals (rabbits, squirrels): the aim settles right on the head instead of sitting 10-20 cm off it.
 
