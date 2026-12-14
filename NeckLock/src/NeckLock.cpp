@@ -752,7 +752,7 @@ static int  ENTITY_HEALTH(int e) { return I(NC(0x82368787EA73C0F7ULL, (u64)e)); 
 // crosshair and the target's real aim point (no lead), in cm on the target - i.e. where the bullet would go.
 struct Tel {
     int target; const char* kind; DWORD start, settledAt; int frames, settledFrames;
-    float distStart, distEnd, sumErrCm, maxErrCmSettled, sumSpeed, sumYCm, sumPCm; int mounted;
+    float distStart, distEnd, sumErrCm, maxErrCmSettled, sumSpeed, sumYCm, sumPCm, sumLat, sumMine; int mounted;
     int flipsY, flipsP; float lastY, lastP; int shots, hits, nudges;
 };
 static Tel T;
@@ -766,6 +766,10 @@ static void telFlush(DWORD now) {
     scat(m, " ms=", 300); sint(m, (long long)(now - T.start), 300);
     scat(m, " settle=", 300); if (T.settledAt) sint(m, (long long)(T.settledAt - T.start), 300); else scat(m, "never", 300);
     scat(m, " avgErrCm=", 300); sint(m, (long long)(T.settledFrames ? T.sumErrCm / T.settledFrames : -1), 300);
+    if (T.frames) {   // which way the target crosses your view (m/s, + = to the right) and how fast you're moving
+        float lat = T.sumLat / T.frames; scat(m, " moving=", 300); scat(m, lat >= 0 ? "right" : "left", 300);
+        sint(m, (long long)(lat >= 0 ? lat : -lat), 300); scat(m, "m/s me=", 300); sint(m, (long long)(T.sumMine / T.frames), 300); scat(m, "m/s", 300);
+    }
     if (T.settledFrames) { scat(m, " (right=", 300); sint(m, (long long)(T.sumYCm / T.settledFrames), 300); scat(m, " up=", 300); sint(m, (long long)(T.sumPCm / T.settledFrames), 300); scat(m, ")", 300); }
     scat(m, " maxErrCm=", 300); sint(m, (long long)T.maxErrCmSettled, 300);
     float secs = (float)(now - T.start) / 1000.0f; if (secs < 0.1f) secs = 0.1f;
@@ -777,15 +781,16 @@ static void telFlush(DWORD now) {
     logLine(m);
     T.target = 0;
 }
+static float g_latMs = 0, g_mySpeed = 0;
 static void telFrame(int target, const char* kind, float dist, float trueErrDeg, float ey, float ep, float relSpeed, bool mounted, DWORD now) {
     if (!g_telOn) return;
     if (T.target != target) {
         telFlush(now);
         T.target = target; T.kind = kind; T.start = now; T.settledAt = 0; T.frames = T.settledFrames = 0;
-        T.distStart = dist; T.sumErrCm = 0; T.sumYCm = T.sumPCm = 0; T.maxErrCmSettled = 0; T.sumSpeed = 0; T.mounted = mounted ? 1 : 0;
+        T.distStart = dist; T.sumErrCm = 0; T.sumYCm = T.sumPCm = 0; T.sumLat = T.sumMine = 0; T.maxErrCmSettled = 0; T.sumSpeed = 0; T.mounted = mounted ? 1 : 0;
         T.flipsY = T.flipsP = 0; T.lastY = ey; T.lastP = ep; T.shots = T.hits = T.nudges = 0;
     }
-    T.frames++; T.distEnd = dist; T.sumSpeed += relSpeed; if (mounted) T.mounted = 1;
+    T.frames++; T.distEnd = dist; T.sumSpeed += relSpeed; T.sumLat += g_latMs; T.sumMine += g_mySpeed; if (mounted) T.mounted = 1;
     float errCm = trueErrDeg * 0.017453f * dist * 100.0f;
     if (!T.settledAt && trueErrDeg < 1.0f) T.settledAt = now;
     if (T.settledAt) {
@@ -1167,6 +1172,10 @@ static void scriptMain() {
             V3 truePt = settleHead ? headPt : pt;
             float ty, tp; angleTo(cam, rot, truePt, &ty, &tp);
             float te = sqrtf_(ty * ty + tp * tp);
+            { V3 p2 = truePt; p2.x += (fVel.x - myVel.x) * 0.1f; p2.y += (fVel.y - myVel.y) * 0.1f;
+              float y2, p2p; angleTo(cam, rot, p2, &y2, &p2p);
+              g_latMs = (y2 - ty) * 10.0f * 0.017453f * dist;   // + = target sliding right across your view
+              g_mySpeed = sqrtf_(myVel.x * myVel.x + myVel.y * myVel.y); }
             float rs = sqrtf_((fVel.x - myVel.x) * (fVel.x - myVel.x) + (fVel.y - myVel.y) * (fVel.y - myVel.y));
             const char* kind = isHuman ? "person" : (snake ? "snake" : (flying ? "bird" : "animal"));
             bool mtd = IS_PED_ON_MOUNT(me);
@@ -1309,7 +1318,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.60 loaded");
+    logLine("NeckLock core 1.61 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1335,7 +1344,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.60 (single file) loaded");
+        logLine("NeckLock 1.61 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.61
+- Log only: each lock now records which way the target was crossing your view and how fast you were moving, to track down the sideways misses on running animals from horseback.
+
 ## 1.60
 - Animals running at you: the aim no longer sits above their head (the 1.58 lead cap was holding it behind them).
 - Bow: shots are logged when the arrow is released, not when you start drawing.
