@@ -2,6 +2,10 @@
 
 Short summaries of each update. Newest first.
 
+## 1.60
+- Animals running at you: the aim no longer sits above their head (the 1.58 lead cap was holding it behind them).
+- Bow: shots are logged when the arrow is released, not when you start drawing.
+
 ## 1.59
 - Big game: the aim follows the animal's body and eases onto the head, so grazing and head turns no longer bounce the crosshair (AnimalHeadSettleMs, default 350; 0 = old behaviour).
 

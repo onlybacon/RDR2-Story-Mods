@@ -1148,11 +1148,14 @@ static void scriptMain() {
         aim.x += fVel.x * smoothT + rel.x * relT;
         aim.y += fVel.y * smoothT + rel.y * relT;
         // Ground animals that zig-zag (boars, pronghorn) flip direction every second; the prediction above then
-        // swung the aim a metre or two side to side. Cap how far ahead of the animal it may aim.
+        // swung the aim a metre or two side to side. Keep the aim within AnimalMaxLeadCm of where the animal
+        // ACTUALLY is right now. (1.58 measured this from the smoothed point, which trails a charging animal by a
+        // metre or more - so the cap held the aim behind it: up to 40 cm over the head of an animal running at you.)
+        // Arrow flight time is extra: a bow still leads a running animal by the full amount.
         if (!isHuman && !flying && !snake && S.animalMaxLeadCm > 0) {
-            float px = aim.x - fPt.x, py = aim.y - fPt.y, pm = sqrtf_(px * px + py * py);
-            const float capM = (float)S.animalMaxLeadCm / 100.0f;
-            if (pm > capM) { float k = capM / pm; aim.x = fPt.x + px * k; aim.y = fPt.y + py * k; }
+            float px = aim.x - pt.x, py = aim.y - pt.y, pm = sqrtf_(px * px + py * py);
+            float capM = (float)S.animalMaxLeadCm / 100.0f + sqrtf_(rel.x * rel.x + rel.y * rel.y) * arrowT;
+            if (pm > capM) { float k = capM / pm; aim.x = pt.x + px * k; aim.y = pt.y + py * k; }
         }
         // ground animals: up/down speed is only their gait bobbing - leading it just bounces the aim
         if (isHuman || flying || snake) aim.z += fVel.z * (smoothT + relT);
@@ -1169,7 +1172,9 @@ static void scriptMain() {
             bool mtd = IS_PED_ON_MOUNT(me);
             telFrame(target, kind, dist, te, -ty, -tp, rs, mtd, now);
             bool fire = CTRL_PRESSED(hAttack) || keyDown(1);
-            if (fire && !fireWas) { telShot(target, kind, dist, te, -ty, -tp, rs, mtd, now); g_lastFire = now; }
+            // a bow fires when you LET GO of the trigger (pressing starts the draw) - log the shot then
+            bool bowNow = holdingBow(me);
+            if (bowNow ? (!fire && fireWas) : (fire && !fireWas)) { telShot(target, kind, dist, te, -ty, -tp, rs, mtd, now); g_lastFire = now; }
             fireWas = fire;
             if (manual) T.nudges = 1;
         }
@@ -1304,7 +1309,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.59 loaded");
+    logLine("NeckLock core 1.60 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1330,7 +1335,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.59 (single file) loaded");
+        logLine("NeckLock 1.60 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
