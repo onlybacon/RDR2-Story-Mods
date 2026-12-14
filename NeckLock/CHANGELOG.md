@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.62
+- Log only: each lock also records how fast your horse was turning, to check whether horse turns drag the aim off big game.
+
 ## 1.61
 - Log only: each lock now records which way the target was crossing your view and how fast you were moving, to track down the sideways misses on running animals from horseback.
 
