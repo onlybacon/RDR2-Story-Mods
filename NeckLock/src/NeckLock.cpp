@@ -1279,7 +1279,9 @@ static void scriptMain() {
             float capDeg = (float)zoneCm / 100.0f / dist * 57.2958f;
             if (capDeg < nz) nz = capDeg;
         }
-        if (!recoil) {
+        // (after a kick: full strength only while far off - easing in once close again stops it overshooting
+        //  and bouncing up/down between quick shots, which missed people at 30-60 m)
+        if (!recoil || err < nz) {
           float ng = isHuman ? S.nearGain : (flying ? (float)S.birdNearPct / 100.0f : (float)S.animalNearPct / 100.0f);
           if (err < nz) { float t = err / nz; k *= ng + (1.0f - ng) * t; }
           // Soft hold: inside HoldZone the correction fades further (no on/off hopping)
@@ -1325,7 +1327,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.62 loaded");
+    logLine("NeckLock core 1.63 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1351,7 +1353,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.62 (single file) loaded");
+        logLine("NeckLock 1.63 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

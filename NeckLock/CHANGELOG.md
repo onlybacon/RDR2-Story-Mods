@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.63
+- Rapid fire at range: after the gun kicks, the aim eases back onto the target instead of overshooting and bouncing up and down between shots.
+
 ## 1.62
 - Log only: each lock also records how fast your horse was turning, to check whether horse turns drag the aim off big game.
 
