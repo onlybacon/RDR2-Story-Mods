@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.64
+- Rapid fire: after the kick, full-strength pull-back now lasts until the aim is within ~15 cm (1.63 eased off too early, so follow-up shots went high).
+
 ## 1.63
 - Rapid fire at range: after the gun kicks, the aim eases back onto the target instead of overshooting and bouncing up and down between shots.
 
