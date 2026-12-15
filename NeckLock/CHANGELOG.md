@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.65
+- Log only: each shot's error is now measured just before the gun kicks, so shots no longer look 20-50 cm high in the log.
+
 ## 1.64
 - Rapid fire: after the kick, full-strength pull-back now lasts until the aim is within ~15 cm (1.63 eased off too early, so follow-up shots went high).
 

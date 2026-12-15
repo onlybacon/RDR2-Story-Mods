@@ -1190,7 +1190,16 @@ static void scriptMain() {
             bool fire = CTRL_PRESSED(hAttack) || keyDown(1);
             // a bow fires when you LET GO of the trigger (pressing starts the draw) - log the shot then
             bool bowNow = holdingBow(me);
-            if (bowNow ? (!fire && fireWas) : (fire && !fireWas)) { telShot(target, kind, dist, te, -ty, -tp, rs, mtd, now); g_lastFire = now; }
+            // The gun's kick can already be on the camera in the frame the trigger is seen, so a shot's error read
+            // then included its own recoil (every shot looked 20-50 cm high). Use the frame before, same target.
+            static int pvT = 0; static float pvTe = 0, pvTy = 0, pvTp = 0;
+            bool usePrev = pvT == target;
+            if (bowNow ? (!fire && fireWas) : (fire && !fireWas)) {
+                if (usePrev) telShot(target, kind, dist, pvTe, -pvTy, -pvTp, rs, mtd, now);
+                else telShot(target, kind, dist, te, -ty, -tp, rs, mtd, now);
+                g_lastFire = now;
+            }
+            pvT = target; pvTe = te; pvTy = ty; pvTp = tp;
             fireWas = fire;
             if (manual) T.nudges = 1;
         }
@@ -1330,7 +1339,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.64 loaded");
+    logLine("NeckLock core 1.65 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1356,7 +1365,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.64 (single file) loaded");
+        logLine("NeckLock 1.65 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
