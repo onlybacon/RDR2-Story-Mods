@@ -1099,7 +1099,11 @@ static void scriptMain() {
             V3 body = COORDS(target);
             V3 off = { pt.x - body.x, pt.y - body.y, pt.z - body.z };
             if (!havePrev || !offValid) { fOff = off; offValid = true; }
-            else { float ao = dt / ((float)S.headSettleMs / 1000.0f + dt);
+            else { // up close a head movement is a big miss (a pronghorn raising its head at 13 m put the aim 20 cm
+                   // under it): settle faster under 30 m, down to a third at 10 m
+                   float hs = (float)S.headSettleMs;
+                   if (dist < 30.0f) { float t = (dist - 10.0f) / 20.0f; if (t < 0) t = 0; hs *= 0.33f + 0.67f * t; }
+                   float ao = dt / (hs / 1000.0f + dt);
                    fOff.x += (off.x - fOff.x) * ao; fOff.y += (off.y - fOff.y) * ao; fOff.z += (off.z - fOff.z) * ao; }
             headPt = pt; pt = body; settleHead = true;
         } else offValid = false;
@@ -1339,7 +1343,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.65 loaded");
+    logLine("NeckLock core 1.66 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1365,7 +1369,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.65 (single file) loaded");
+        logLine("NeckLock 1.66 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

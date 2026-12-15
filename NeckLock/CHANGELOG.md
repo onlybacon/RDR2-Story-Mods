@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.66
+- Big game up close: the aim catches up with head movements faster under 30 m (head settle eases from 350 ms down to about a third at 10 m).
+
 ## 1.65
 - Log only: each shot's error is now measured just before the gun kicks, so shots no longer look 20-50 cm high in the log.
 
