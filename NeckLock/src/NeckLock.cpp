@@ -1329,7 +1329,11 @@ static void scriptMain() {
           if (!snake && !flying && fp > 0) { float g = (float)fp / 100.0f; sy += ffy * g; sp += ffp * g; } }
         if (riding && S.horseSteerMs > 0 && !flying) {
             // On horseback the stride bobs the camera every step; smoothing the steering stops NeckLock chasing each bob
-            float ah = dt / ((float)S.horseSteerMs / 1000.0f + dt);
+            // the faster the horse goes the harder the stride shakes the camera (a fox at 40 m from a canter
+            // wobbled 10 times a second): smooth more with speed, up to double from a trot to a gallop
+            float hsp = sqrtf_(myVel.x * myVel.x + myVel.y * myVel.y);
+            float hk = (hsp - 2.0f) / 6.0f; if (hk < 0) hk = 0; if (hk > 1) hk = 1;
+            float ah = dt / ((float)S.horseSteerMs * (1.0f + hk) / 1000.0f + dt);
             hSy += (sy - hSy) * ah; hSp += (sp - hSp) * ah; sy = hSy; sp = hSp;
         } else { hSy = sy; hSp = sp; }
         SET_CAM_REL_HEADING(CAM_REL_HEADING() + sy);
@@ -1343,7 +1347,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.66 loaded");
+    logLine("NeckLock core 1.67 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1369,7 +1373,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.66 (single file) loaded");
+        logLine("NeckLock 1.67 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

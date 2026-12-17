@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.67
+- Horseback: steering smooths more the faster the horse goes (up to double at a gallop), to stop the stride shaking the aim.
+
 ## 1.66
 - Big game up close: the aim catches up with head movements faster under 30 m (head settle eases from 350 ms down to about a third at 10 m).
 
