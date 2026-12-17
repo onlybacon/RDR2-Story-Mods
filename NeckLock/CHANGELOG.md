@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.70
+- Horseback: the aim keeps pace with running animals again (1.68 had weakened the keep-pace part along with the pull, so the aim trailed by 40-70 cm at speed).
+
 ## 1.69
 - New horseback option for animals: aim at the upper middle of the body instead of the head (HorsebackAnimalAimPercent), and keep any stick adjustment for the whole lock (HorsebackKeepAdjustment). Both off by default.
 

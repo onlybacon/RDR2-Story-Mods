@@ -1335,8 +1335,6 @@ static void scriptMain() {
             float ki = (float)(riding ? S.holdHorsePct : S.holdPct) / 100.0f * 6.0f;
             sp += ip * ki * dt * 60.0f * 0.1f;
         } else { ip = 0; }
-        { int fp = riding ? S.followHorsePct : S.followPct;
-          if (!snake && !flying && fp > 0) { float g = (float)fp / 100.0f; sy += ffy * g; sp += ffp * g; } }
         if (riding && S.horseSteerMs > 0 && !flying) {
             // On horseback: steer more softly instead of smoothing the steering. Smoothing (1.67 and before) adds
             // delay, and a delayed pull on two axes chases its own tail - the aim circled the target (a fox at 40 m
@@ -1347,6 +1345,10 @@ static void scriptMain() {
             float g = 1.0f / (1.0f + (float)S.horseSteerMs / 110.0f * (0.8f + 0.7f * hk));
             sy *= g; sp *= g; hSy = sy; hSp = sp;
         } else { hSy = sy; hSp = sp; }
+        // Follow-through (keeping pace with a moving target) goes on AFTER the horseback softening: 1.68 softened
+        // it too, so the aim trailed running animals by 40-70 cm while you rode fast.
+        { int fp = riding ? S.followHorsePct : S.followPct;
+          if (!snake && !flying && fp > 0) { float g = (float)fp / 100.0f; sy += ffy * g; sp += ffp * g; } }
         SET_CAM_REL_HEADING(CAM_REL_HEADING() + sy);
         SET_CAM_REL_PITCH(CAM_REL_PITCH() + sp);
     }
@@ -1358,7 +1360,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.69 loaded");
+    logLine("NeckLock core 1.70 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1384,7 +1386,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.69 (single file) loaded");
+        logLine("NeckLock 1.70 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
