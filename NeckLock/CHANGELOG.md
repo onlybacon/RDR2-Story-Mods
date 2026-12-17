@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.69
+- New horseback option for animals: aim at the upper middle of the body instead of the head (HorsebackAnimalAimPercent), and keep any stick adjustment for the whole lock (HorsebackKeepAdjustment). Both off by default.
+
 ## 1.68
 - Horseback: the aim no longer circles the target. Steering is now gently weakened instead of smoothed (smoothing added delay, which made the aim orbit), and weakens more the faster you ride.
 

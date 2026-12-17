@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -484,6 +484,8 @@ static void loadSettings() {
     { char sb2[16]; GetPrivateProfileStringA(s, "SmallAnimalAimAt", "Head", sb2, sizeof(sb2), g_iniPath); S.smallBody = ieq(sb2, "Body") ? 1 : 0; }
     { char bb[16]; GetPrivateProfileStringA(s, "FlyingBirdAimAt", "Body", bb, sizeof(bb), g_iniPath); S.birdBody = ieq(bb, "Body") ? 1 : 0; }
     S.animalHorseLeadMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHorsebackLeadMs", 90, g_iniPath), 0, 400);
+    S.horseAnimalPct = clampi((int)GetPrivateProfileIntA(s, "HorsebackAnimalAimPercent", 100, g_iniPath), 0, 100);
+    S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
     S.headSettleMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHeadSettleMs", 350, g_iniPath), 0, 2000);
     S.animalMaxLeadCm = clampi((int)GetPrivateProfileIntA(s, "AnimalMaxLeadCm", 50, g_iniPath), 0, 1000);
     S.mixHoldMs = clampi((int)GetPrivateProfileIntA(s, "MixHoldDuringRapidFireMs", 1200, g_iniPath), 0, 5000);
@@ -1095,7 +1097,12 @@ static void scriptMain() {
         // on the body only slowly. Grazing, looking around and turning no longer yank the crosshair about - it
         // drifts onto the head and lands squarely once the head is still.
         static V3 fOff = {0,0,0}; static bool offValid = false; bool settleHead = false; V3 headPt = pt;
-        if (!isHuman && !snake && !flying && S.headSettleMs > 0 && !isSmallAnimal(target)) {
+        // Horseback animals (HorsebackAnimalAimPercent): aim at the upper middle of the body - part of the way from
+        // the body's centre toward the head - instead of the head itself. A steadier spot from a moving horse;
+        // you nudge it onto the head (or wherever) with the stick and it stays there.
+        bool upperBody = !isHuman && !snake && !flying && S.horseAnimalPct < 100 && IS_PED_ON_MOUNT(me);
+        float offScale = upperBody ? (float)S.horseAnimalPct / 100.0f : 1.0f;
+        if (!isHuman && !snake && !flying && (upperBody || (S.headSettleMs > 0 && !isSmallAnimal(target)))) {
             V3 body = COORDS(target);
             V3 off = { pt.x - body.x, pt.y - body.y, pt.z - body.z };
             if (!havePrev || !offValid) { fOff = off; offValid = true; }
@@ -1106,6 +1113,7 @@ static void scriptMain() {
                    float ao = dt / (hs / 1000.0f + dt);
                    fOff.x += (off.x - fOff.x) * ao; fOff.y += (off.y - fOff.y) * ao; fOff.z += (off.z - fOff.z) * ao; }
             headPt = pt; pt = body; settleHead = true;
+            if (upperBody) { headPt.x = body.x + off.x * offScale; headPt.y = body.y + off.y * offScale; headPt.z = body.z + off.z * offScale; }
         } else offValid = false;
         if (bone != lastBone) {
             ffValid = false;   // aim point jumped to another bone: don't treat that as target movement
@@ -1172,7 +1180,7 @@ static void scriptMain() {
         if (isHuman || flying || snake) aim.z += fVel.z * (smoothT + relT);
         if (arrowT > 0) aim.z += 0.5f * 9.81f * arrowT * arrowT * (float)S.arrowDropPct / 100.0f;
 
-        if (settleHead) { aim.x += fOff.x; aim.y += fOff.y; aim.z += fOff.z; }
+        if (settleHead) { aim.x += fOff.x * offScale; aim.y += fOff.y * offScale; aim.z += fOff.z * offScale; }
         float ey, ep; angleTo(cam, rot, aim, &ey, &ep);
         {   // telemetry: crosshair vs the target's real aim point (where a bullet fired now would go)
             V3 truePt = settleHead ? headPt : pt;
@@ -1224,6 +1232,7 @@ static void scriptMain() {
         // spot you settled on (relative to the target) is held for NudgeHoldMs, then eases back to the auto aim
         // point over NudgeReturnMs. Push it far off the target and it simply goes back to auto aim (or another target).
         bool nudgeHere = S.nudge && (S.nudgeOnHorse || !IS_PED_ON_MOUNT(me));
+        bool keepNudge = S.horseKeepNudge && IS_PED_ON_MOUNT(me) && !isHuman;
         if (nudgeHere) {
             float lx = CTRL_NORMAL(hLookLR), ly = CTRL_NORMAL(hLookUD);
             float th = (float)S.nudgeThreshPct / 100.0f;
@@ -1236,7 +1245,7 @@ static void scriptMain() {
             }
             if (manual) {
                 manual = false;
-                float maxDeg = deg(atan2f_((float)S.nudgeMaxCm / 100.0f, dist > 0.5f ? dist : 0.5f));
+                float maxDeg = deg(atan2f_((float)(keepNudge && S.nudgeMaxCm < 150 ? 150 : S.nudgeMaxCm) / 100.0f, dist > 0.5f ? dist : 0.5f));
                 if (sqrtf_(nudgeY0 * nudgeY0 + nudgeP0 * nudgeP0) > maxDeg) {
                     nudgeY0 = nudgeP0 = 0;
                     // You steered well off the target: lock whatever the crosshair is on now (nearest to it, no
@@ -1264,7 +1273,8 @@ static void scriptMain() {
             if (nudgeY0 != 0 || nudgeP0 != 0) {
                 int age = (int)(now - manualAt);
                 float k2 = 1.0f;
-                if (age > S.nudgeHoldMs) {
+                if (keepNudge) { /* horseback animal: your adjustment stays until the lock ends */ }
+                else if (age > S.nudgeHoldMs) {
                     float t = S.nudgeReturnMs > 0 ? (float)(age - S.nudgeHoldMs) / (float)S.nudgeReturnMs : 1.0f;
                     k2 = t >= 1.0f ? 0.0f : 1.0f - t;
                     if (k2 <= 0.0f) { nudgeY0 = nudgeP0 = 0; }
@@ -1348,7 +1358,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.68 loaded");
+    logLine("NeckLock core 1.69 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1374,7 +1384,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.68 (single file) loaded");
+        logLine("NeckLock 1.69 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
