@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.71
+- New option StickStepsHitboxes: a quick flick of the look stick moves the aim to the next body part (people: chest, neck, head, either shoulder; animals: body, upper body, neck, head) instead of free-aiming. Holding the stick still free-aims. Off by default.
+
 ## 1.70
 - Horseback: the aim keeps pace with running animals again (1.68 had weakened the keep-pace part along with the pull, so the aim trailed by 40-70 cm at speed).
 

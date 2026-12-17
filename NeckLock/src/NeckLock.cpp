@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -484,6 +484,9 @@ static void loadSettings() {
     { char sb2[16]; GetPrivateProfileStringA(s, "SmallAnimalAimAt", "Head", sb2, sizeof(sb2), g_iniPath); S.smallBody = ieq(sb2, "Body") ? 1 : 0; }
     { char bb[16]; GetPrivateProfileStringA(s, "FlyingBirdAimAt", "Body", bb, sizeof(bb), g_iniPath); S.birdBody = ieq(bb, "Body") ? 1 : 0; }
     S.animalHorseLeadMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHorsebackLeadMs", 90, g_iniPath), 0, 400);
+    S.stepHitboxes = (int)GetPrivateProfileIntA(s, "StickStepsHitboxes", 0, g_iniPath);
+    S.stepInvertY  = (int)GetPrivateProfileIntA(s, "StepInvertUpDown", 0, g_iniPath);
+    S.stepHoldMs   = clampi((int)GetPrivateProfileIntA(s, "StepHoldToFreeAimMs", 700, g_iniPath), 150, 5000);
     S.horseAnimalPct = clampi((int)GetPrivateProfileIntA(s, "HorsebackAnimalAimPercent", 100, g_iniPath), 0, 100);
     S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
     S.headSettleMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHeadSettleMs", 350, g_iniPath), 0, 2000);
@@ -1053,8 +1056,47 @@ static void scriptMain() {
         if (target != farTarget) { farTarget = target; isFar = S.farDist > 0 && dist > (float)S.farDist; }
         else if (S.farDist > 0) { if (!isFar && dist > (float)S.farDist + 2.0f) isFar = true; else if (isFar && dist < (float)S.farDist - 2.0f) isFar = false; }
         int mode = !isHuman ? S.animalAimAt : (isFar ? S.farAimAt : S.aimAt);
+        // Hitbox steps (StickStepsHitboxes): a quick flick of the look stick moves the aim to the next body part
+        // instead of free-aiming. People: up/down = chest > neck > head, left/right = the shoulder on that side
+        // of your screen. Animals: up/down = body > upper body > neck > head. Your choice holds for the whole lock.
+        // Holding the stick over (StepHoldToFreeAimMs) still free-aims / switches target as before.
+        static int stepTarget = 0, stepPart = -1; static float stepFrac = -1.0f;
+        static DWORD flickAt = 0; static bool flickDone = false;
+        if (target != stepTarget) { stepTarget = target; stepPart = -1; stepFrac = -1.0f; }
+        if (S.stepHitboxes && !snake && !flying) {
+            float lx = CTRL_NORMAL(hLookLR), ly = CTRL_NORMAL(hLookUD);
+            if (S.stepInvertY) ly = -ly;
+            float ax = lx < 0 ? -lx : lx, ay = ly < 0 ? -ly : ly;
+            if (ax < 0.35f && ay < 0.35f) { flickAt = 0; flickDone = false; }
+            else if (!flickAt) flickAt = now ? now : 1;
+            if (flickAt && !flickDone && (ax > 0.6f || ay > 0.6f)) {
+                flickDone = true;                                      // one step per flick
+                bool vert = ay >= ax; int dir = vert ? (ly < 0 ? +1 : -1) : (lx > 0 ? +1 : -1);   // +1 = up / right
+                if (isHuman) {
+                    int cur = stepPart >= 0 ? stepPart : (mode == AIM_MIX ? AIM_NECK : mode);
+                    if (vert) {
+                        static const int ladder[3] = { AIM_CHEST, AIM_NECK, AIM_HEAD };
+                        int i = cur == AIM_CHEST ? 0 : cur == AIM_HEAD ? 2 : 1;   // shoulders count as neck level
+                        i += dir; if (i < 0) i = 0; if (i > 2) i = 2; stepPart = ladder[i];
+                    } else {
+                        V3 lp, rp; const char* b1; const char* b2; float ly1, lp1, ry1, rp1;
+                        aimPoint(target, &lp, &b1, AIM_LSHOULDER); aimPoint(target, &rp, &b2, AIM_RSHOULDER);
+                        angleTo(cam, rot, lp, &ly1, &lp1); angleTo(cam, rot, rp, &ry1, &rp1);
+                        bool lIsRightOnScreen = ly1 > ry1;
+                        stepPart = (dir > 0) == lIsRightOnScreen ? AIM_LSHOULDER : AIM_RSHOULDER;
+                    }
+                } else if (vert) {
+                    static const float fr[4] = { 0.0f, 0.4f, 0.7f, 1.0f };
+                    float cf = stepFrac >= 0 ? stepFrac : (IS_PED_ON_MOUNT(me) ? (float)S.horseAnimalPct / 100.0f : 1.0f);
+                    int i = 0; float bd = 9; for (int k = 0; k < 4; k++) { float d = fr[k] - cf; if (d < 0) d = -d; if (d < bd) { bd = d; i = k; } }
+                    i += dir; if (i < 0) i = 0; if (i > 3) i = 3; stepFrac = fr[i];
+                }
+                logLine(isHuman ? "Step: aim moved to another body part" : "Step: aim moved along the animal");
+            }
+        }
+        if (isHuman && stepPart >= 0) mode = stepPart;
         // Mix (people, for fun): head, neck or a shoulder - a new spot for each lock and after each burst of shots
-        if (mode == AIM_MIX) {
+        if (mode == AIM_MIX && stepPart < 0) {
             static int mixTarget = 0, mixPart = AIM_NECK; static DWORD mixShot = 0; static u32 rng = 0x9E3779B9u;
             // After a shot, the spot moves only once you've stopped firing for MixHold ms. While you keep shooting
             // it stays put - moving it between quick shots made the next shot fire mid-move.
@@ -1100,8 +1142,8 @@ static void scriptMain() {
         // Horseback animals (HorsebackAnimalAimPercent): aim at the upper middle of the body - part of the way from
         // the body's centre toward the head - instead of the head itself. A steadier spot from a moving horse;
         // you nudge it onto the head (or wherever) with the stick and it stays there.
-        bool upperBody = !isHuman && !snake && !flying && S.horseAnimalPct < 100 && IS_PED_ON_MOUNT(me);
-        float offScale = upperBody ? (float)S.horseAnimalPct / 100.0f : 1.0f;
+        bool upperBody = !isHuman && !snake && !flying && ((S.horseAnimalPct < 100 && IS_PED_ON_MOUNT(me)) || stepFrac >= 0);
+        float offScale = stepFrac >= 0 ? stepFrac : (upperBody ? (float)S.horseAnimalPct / 100.0f : 1.0f);
         if (!isHuman && !snake && !flying && (upperBody || (S.headSettleMs > 0 && !isSmallAnimal(target)))) {
             V3 body = COORDS(target);
             V3 off = { pt.x - body.x, pt.y - body.y, pt.z - body.z };
@@ -1239,7 +1281,8 @@ static void scriptMain() {
             bool pushing = lx * lx + ly * ly > th * th;
             if (pushing) { if (!pushSince) pushSince = now ? now : 1; } else pushSince = 0;
             // only a deliberate push (held NudgeDelayMs) takes over; quick touches are ignored
-            if (pushing && (manual || (int)(now - pushSince) >= S.nudgeDelayMs)) {
+            int needMs = S.stepHitboxes ? S.stepHoldMs : S.nudgeDelayMs;   // with steps, a flick isn't free aim
+            if (pushing && (manual || (int)(now - pushSince) >= needMs)) {
                 manual = true; manualAt = now; nudgeY0 = -ey; nudgeP0 = -ep; iy = ip = 0;
                 continue;                                              // you have the aim
             }
@@ -1360,7 +1403,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.70 loaded");
+    logLine("NeckLock core 1.71 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1386,7 +1429,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.70 (single file) loaded");
+        logLine("NeckLock 1.71 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
