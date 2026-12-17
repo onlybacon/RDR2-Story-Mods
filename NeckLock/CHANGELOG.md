@@ -2,8 +2,11 @@
 
 Short summaries of each update. Newest first.
 
+## 1.68
+- Horseback: the aim no longer circles the target. Steering is now gently weakened instead of smoothed (smoothing added delay, which made the aim orbit), and weakens more the faster you ride.
+
 ## 1.67
-- Horseback: steering smooths more the faster the horse goes (up to double at a gallop), to stop the stride shaking the aim.
+- Horseback: steering smooths more the faster the horse goes (replaced by 1.68).
 
 ## 1.66
 - Big game up close: the aim catches up with head movements faster under 30 m (head settle eases from 350 ms down to about a third at 10 m).
