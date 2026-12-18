@@ -727,6 +727,14 @@ static bool validTarget(int p, int me, V3 myPos, bool needLos = true) {
 static int g_peds[MAX_PEDS];
 
 // Smallest angle (degrees) between the crosshair and either the ped's body centre or its aim bone
+static u32 g_lastKindModel = 0; static DWORD g_lastKindAt = 0;
+// A crosshair switch needs the new target to stay nearest the crosshair for 250 ms, so sweeping past one doesn't grab it
+static bool dwellOk(int cand, DWORD now) {
+    static int dc = 0; static DWORD since = 0, last = 0;
+    if (cand != dc || now - last > 150) { dc = cand; since = now; }
+    last = now;
+    return (int)(now - since) >= 250;
+}
 static float crossAngle(int p, V3 cam, V3 rot) {
     float ey, ep, a, b;
     V3 c = COORDS(p);
@@ -921,7 +929,11 @@ static void scriptMain() {
                     if ((int)(tnow - badSince) > S.stickyMs) why = off ? "you aimed away" : "out of sight";
                 } else badSince = 0;
             }
-            if (why) { char m[120]; m[0] = 0; scat(m, "Released target: ", 120); scat(m, why, 120); logLine(m); target = 0; badSince = 0; }
+            if (why) {
+                char m[120]; m[0] = 0; scat(m, "Released target: ", 120); scat(m, why, 120); logLine(m);
+                if (!IS_PED_HUMAN(target)) { g_lastKindModel = (u32)*NC(0xDA76A9F39210D365ULL, (u64)target); g_lastKindAt = tnow; }   // GET_ENTITY_MODEL
+                target = 0; badSince = 0;
+            }
         }
 
         // Pick the target nearest the crosshair. Each candidate is measured at whichever is closer to the
@@ -1019,6 +1031,19 @@ static void scriptMain() {
             bool curThreatAny = target && IS_PED_IN_COMBAT(target, me);
             if (!target) {
                 target = bestX ? bestX : (bestHP ? bestHP : bestP);
+                // Just finished an animal? Prefer another of the same kind in your sights (the second spoonbill, not
+                // the alligator next to it) - unless something is attacking you.
+                if (!bestX && !bestHP && g_lastKindModel && (int)(GetTickCount() - g_lastKindAt) < 4000) {
+                    int n3 = sh_worldGetAllPeds(g_peds, MAX_PEDS); if (n3 > MAX_PEDS) n3 = MAX_PEDS;
+                    float bA = (float)S.fov * 0.5f; int pick = 0;
+                    for (int i = 0; i < n3; i++) {
+                        int q = g_peds[i];
+                        if (!q || IS_PED_HUMAN(q) || (u32)*NC(0xDA76A9F39210D365ULL, (u64)q) != g_lastKindModel) continue;
+                        if (!validTarget(q, me, COORDS(me))) continue;
+                        float a3 = crossAngle(q, cam, rot); if (a3 < bA) { bA = a3; pick = q; }
+                    }
+                    if (pick && pick != target) { target = pick; logLine("Picked another of the same kind of animal"); }
+                }
             } else if (!curThreatAny && bestX) {
                 logLine(IS_PED_HUMAN(bestX) ? "Switched to someone attacking you" : "Switched to an animal attacking you");
                 target = bestX; badSince = 0;
@@ -1026,7 +1051,9 @@ static void scriptMain() {
                 // locked on an animal and a hostile person (attacking you, or red on the minimap) is in the circle
                 logLine("Switched to a hostile person (from an animal)");
                 target = bestHP; badSince = 0;
-            } else if (bestP && curA > 1.5f && best < curA * 0.5f) {
+            } else if (bestP && curA > 1.5f && best < curA * 0.5f
+                       && !(S.recoilMs > 0 && g_lastFire && (int)(GetTickCount() - g_lastFire) < S.recoilMs + 250)   // the gun's kick isn't you aiming
+                       && dwellOk(bestP, GetTickCount())) {
                 // moving the crosshair onto someone else: while you're in a fight, only onto another person
                 int cand = bestP;
                 if (curThreatAny && !IS_PED_HUMAN(cand) && !IS_PED_IN_COMBAT(cand, me))       // never off an attacker onto a harmless animal
@@ -1403,7 +1430,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.71 loaded");
+    logLine("NeckLock core 1.72 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1429,7 +1456,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.71 (single file) loaded");
+        logLine("NeckLock 1.72 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

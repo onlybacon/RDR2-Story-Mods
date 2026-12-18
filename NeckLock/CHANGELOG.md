@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.72
+- Target choice: after you take down an animal, NeckLock prefers another of the same kind in your sights. The gun's kick no longer switches you to a different animal, and the crosshair has to rest on a new target for a quarter second before it switches.
+
 ## 1.71
 - New option StickStepsHitboxes: a quick flick of the look stick moves the aim to the next body part (people: chest, neck, head, either shoulder; animals: body, upper body, neck, head) instead of free-aiming. Holding the stick still free-aims. Off by default.
 
