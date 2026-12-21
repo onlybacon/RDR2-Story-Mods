@@ -214,7 +214,7 @@ struct Settings {
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
     int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs;
-    int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
+    int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, bowLock, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
 static DWORD g_lastFire = 0;
@@ -507,6 +507,7 @@ static void loadSettings() {
     S.animalNearCm = clampi((int)GetPrivateProfileIntA(s, "AnimalGentleZoneCm", 40, g_iniPath), 0, 500);
     S.minHumanDist = clampi((int)GetPrivateProfileIntA(s, "MinDistancePeople", 3, g_iniPath), 0, 20);
     S.gunsOnly     = (int)GetPrivateProfileIntA(s, "OnlyWithGunsAndBows", 1, g_iniPath);
+    S.bowLock      = (int)GetPrivateProfileIntA(s, "LockWithBow", 0, g_iniPath);
     S.stickyMs     = clampi((int)GetPrivateProfileIntA(s, "StickyTargetMs", 1200, g_iniPath), 0, 5000);
     S.nearGain     = (float)clampi((int)GetPrivateProfileIntA(s, "NearGainPercent", 35, g_iniPath), 5, 100) / 100.0f;
     S.farDist      = clampi((int)GetPrivateProfileIntA(s, "FarDistance", 35, g_iniPath), 0, 500);
@@ -894,6 +895,7 @@ static void scriptMain() {
         bool aiming = keyDown(S.aimKey);
         if (!aiming && S.padAim) for (int i = 0; i < S.nPadAim && !aiming; i++) aiming = CTRL_PRESSED(S.padAimHash[i]);
         if (aiming && S.gunsOnly && !holdingGunOrBow(me)) aiming = false;
+        if (aiming && !S.bowLock && holdingBow(me)) aiming = false;          // bows: free aim (LockWithBow=0)
         if (aiming && inMeleeOrGrapple(me)) aiming = false;
         if (!aiming) {
             // Letting go after a lock: the camera can be left tipped toward the ground (aim pitch carried into the
@@ -1430,7 +1432,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.72 loaded");
+    logLine("NeckLock core 1.73 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1456,7 +1458,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.72 (single file) loaded");
+        logLine("NeckLock 1.73 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

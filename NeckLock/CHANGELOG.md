@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.73
+- Bows are free aim now (no lock). New setting LockWithBow=1 turns it back on.
+
 ## 1.72
 - Target choice: after you take down an animal, NeckLock prefers another of the same kind in your sights. The gun's kick no longer switches you to a different animal, and the crosshair has to rest on a new target for a quarter second before it switches.
 
