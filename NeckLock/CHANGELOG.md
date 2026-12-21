@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.75
+- In Dead Eye, locks on to anything you point at: calm people, any animal, horses. Nearest the crosshair wins, no priorities. Setting DeadEyeAnyTarget.
+
 ## 1.74
 - Animals charging you up close (cougar, wolf, bear) are aimed at the neck/chest with no delay, instead of the bobbing head. Settings ChargingAnimalAimPercent, ChargingAnimalDistance.
 

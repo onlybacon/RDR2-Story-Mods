@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, bowLock, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -489,6 +489,7 @@ static void loadSettings() {
     S.stepHoldMs   = clampi((int)GetPrivateProfileIntA(s, "StepHoldToFreeAimMs", 700, g_iniPath), 150, 5000);
     S.horseAnimalPct = clampi((int)GetPrivateProfileIntA(s, "HorsebackAnimalAimPercent", 100, g_iniPath), 0, 100);
     S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
+    S.deadEyeAny   = (int)GetPrivateProfileIntA(s, "DeadEyeAnyTarget", 1, g_iniPath);
     S.chargePct    = clampi((int)GetPrivateProfileIntA(s, "ChargingAnimalAimPercent", 60, g_iniPath), 0, 100);
     S.chargeDist   = clampi((int)GetPrivateProfileIntA(s, "ChargingAnimalDistance", 20, g_iniPath), 0, 100);
     S.headSettleMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHeadSettleMs", 350, g_iniPath), 0, 2000);
@@ -704,6 +705,8 @@ static bool isMyHorse(int p) {
     return false;
 }
 
+// Dead Eye (DeadEyeAnyTarget=1): lock on to anything you point at - calm townsfolk, any animal, horses, snakes
+static bool g_deadEye = false;
 static bool validTarget(int p, int me, V3 myPos, bool needLos = true) {
     if (p == me || !DOES_ENTITY_EXIST(p) || IS_PED_A_PLAYER(p)) return false;
     if (IS_ENTITY_DEAD(p) || IS_PED_DEAD_OR_DYING(p)) return false;
@@ -716,13 +719,13 @@ static bool validTarget(int p, int me, V3 myPos, bool needLos = true) {
     if (d2 > (float)S.maxDist * S.maxDist) return false;
     if (!human && d2 < 16.0f) return false;          // never your own horse / an animal right beside you
     if (!human && isMyHorse(p)) return false;        // never your own horse
-    if (!human && S.noHorses && isHorseLike(p)) return false;   // nor any horse, mule or donkey (wagon teams, loose horses)
-    if (!human && isRidden(p)) return false;         // a horse with a rider: the rider is the target
-    if (!human && S.snakeMode == 0 && isSnake(p)) return false;   // snakes: leave them to the game's aim
+    if (!human && !g_deadEye && S.noHorses && isHorseLike(p)) return false;   // nor any horse, mule or donkey (wagon teams, loose horses)
+    if (!human && !g_deadEye && isRidden(p)) return false;         // a horse with a rider: the rider is the target
+    if (!human && !g_deadEye && S.snakeMode == 0 && isSnake(p)) return false;   // snakes: leave them to the game's aim
     if (!human && isFish(p)) return false;                           // fish: never
     if (human && d2 < (float)S.minHumanDist * S.minHumanDist) return false;   // too close: fist range, the angle swings wildly
     if (needLos && S.visibleOnly && !HAS_CLEAR_LOS(me, p)) return false;
-    if (human && S.hostileOnly && !hostileHuman(p, me)) return false;
+    if (human && S.hostileOnly && !g_deadEye && !hostileHuman(p, me)) return false;
     return true;
 }
 
@@ -899,6 +902,8 @@ static void scriptMain() {
         if (aiming && S.gunsOnly && !holdingGunOrBow(me)) aiming = false;
         if (aiming && !S.bowLock && holdingBow(me)) aiming = false;          // bows: free aim (LockWithBow=0)
         if (aiming && inMeleeOrGrapple(me)) aiming = false;
+        { bool de = aiming && S.deadEyeAny && B(NC(0xB16223CB7DA965F0ULL, (u64)player));   // _IS_SPECIAL_ABILITY_ACTIVE
+          if (de != g_deadEye) { g_deadEye = de; logLine(de ? "Dead Eye: any target" : "Dead Eye over: normal targets"); } }
         if (!aiming) {
             // Letting go after a lock: the camera can be left tipped toward the ground (aim pitch carried into the
             // normal camera). Ease it back up toward level for a moment - unless you're moving the camera yourself.
@@ -972,11 +977,11 @@ static void scriptMain() {
             for (int i = 0; i < n; i++) {
                 int p = g_peds[i];
                 if (p == target || !validTarget(p, me, myPos)) continue;
-                if (inFight && !IS_PED_HUMAN(p) && !IS_PED_IN_COMBAT(p, me)) continue;
+                if (inFight && !g_deadEye && !IS_PED_HUMAN(p) && !IS_PED_IN_COMBAT(p, me)) continue;
                 float a = crossAngle(p, cam, rot);
                 // Bigger game first: small animals and birds count as farther from the crosshair than they are,
                 // so a distant deer isn't lost to a sparrow or crow that happens to sit nearer the crosshair
-                if (!IS_PED_HUMAN(p) && !IS_PED_IN_COMBAT(p, me) && S.smallPenaltyPct > 100 && isSmallAnimal(p))
+                if (!g_deadEye && !IS_PED_HUMAN(p) && !IS_PED_IN_COMBAT(p, me) && S.smallPenaltyPct > 100 && isSmallAnimal(p))
                     a *= (float)S.smallPenaltyPct / 100.0f;
                 if (a < best) { best = a; bestP = p; }
                 if (IS_PED_HUMAN(p)) {
@@ -984,7 +989,7 @@ static void scriptMain() {
                     if (IS_PED_IN_COMBAT(p, me) && a < bestT) { bestT = a; bestTP = p; }
                 } else if (IS_PED_IN_COMBAT(p, me) && a < bestA) { bestA = a; bestAP = p; }
             }
-            if ((!target || !IS_PED_HUMAN(target)) && !bestHP) {
+            if (!g_deadEye && (!target || !IS_PED_HUMAN(target)) && !bestHP) {
                 static int seen[16]; static int nSeen = 0;
                 for (int i = 0; i < n; i++) {
                     int p = g_peds[i];
@@ -1003,12 +1008,12 @@ static void scriptMain() {
                     logLine(m);
                 }
             }
-            if (inFight && target && !IS_PED_HUMAN(target) && !IS_PED_IN_COMBAT(target, me)) {
+            if (inFight && !g_deadEye && target && !IS_PED_HUMAN(target) && !IS_PED_IN_COMBAT(target, me)) {
                 logLine("Dropped an animal: you're in a gunfight"); target = 0;
             }
             // Snakes are left to the game's own aim (SnakeAim=Off). If one is nearer your crosshair than the animal
             // NeckLock would pick, lock nothing, so the game's aim assist can take the snake.
-            if (S.snakeMode == 0) {
+            if (S.snakeMode == 0 && !g_deadEye) {
                 float bestS = (float)S.fov; int snakeP = 0;
                 for (int i = 0; i < n; i++) {
                     int p = g_peds[i];
@@ -1033,7 +1038,13 @@ static void scriptMain() {
             if (bestAP && (!bestX || bestA < bestXa)) { bestX = bestAP; bestXa = bestA; }
             bool curThreat = curHuman && IS_PED_IN_COMBAT(target, me);
             bool curThreatAny = target && IS_PED_IN_COMBAT(target, me);
-            if (!target) {
+            if (g_deadEye) {
+                // Dead Eye: no priorities - whatever is nearest your crosshair, and you move freely between targets
+                if (!target) target = bestP;
+                else if (bestP && bestP != target && curA > 1.0f && best < curA * 0.6f && dwellOk(bestP, GetTickCount())) {
+                    logLine("Dead Eye: switched to the target under your crosshair"); target = bestP; badSince = 0;
+                }
+            } else if (!target) {
                 target = bestX ? bestX : (bestHP ? bestHP : bestP);
                 // Just finished an animal? Prefer another of the same kind in your sights (the second spoonbill, not
                 // the alligator next to it) - unless something is attacking you.
@@ -1440,7 +1451,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.74 loaded");
+    logLine("NeckLock core 1.75 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1466,7 +1477,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.74 (single file) loaded");
+        logLine("NeckLock 1.75 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
