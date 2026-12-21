@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.74
+- Animals charging you up close (cougar, wolf, bear) are aimed at the neck/chest with no delay, instead of the bobbing head. Settings ChargingAnimalAimPercent, ChargingAnimalDistance.
+
 ## 1.73
 - Bows are free aim now (no lock). New setting LockWithBow=1 turns it back on.
 
