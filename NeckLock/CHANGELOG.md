@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.78
+- Dead Eye: first lock goes to an enemy, then you can switch to anyone. Dead Eye is also detected from the draining meter (the game flag alone missed it).
+
 ## 1.77
 - Focus without a weapon no longer shakes: once the game's own focus has the target, NeckLock stops pulling the camera.
 

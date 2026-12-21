@@ -915,9 +915,21 @@ static void scriptMain() {
         if (focusNow != g_focus) { g_focus = focusNow; logLine(focusNow ? "Focus (no weapon): any target" : "Focus over"); }
         if (aiming && !S.bowLock && holdingBow(me)) aiming = false;          // bows: free aim (LockWithBow=0)
         if (aiming && inMeleeOrGrapple(me)) aiming = false;
-        { bool deRaw = aiming && !g_focus && S.deadEyeAny && B(NC(0xB16223CB7DA965F0ULL, (u64)player));   // _IS_SPECIAL_ABILITY_ACTIVE
+        { // Dead Eye on? The game's flag (_IS_SPECIAL_ABILITY_ACTIVE) didn't show up in play, so also watch the Dead Eye
+          // meter: it only drains while Dead Eye is running.
+          static float lastMeter = -1; static DWORD lastDrop = 0;
+          float meter = Fl(NC(0xA81D24AE0AF99A5EULL, (u64)player));          // _GET_PLAYER_DEAD_EYE
+          DWORD tde = GetTickCount();
+          if (lastMeter >= 0 && meter < lastMeter - 0.001f) lastDrop = tde;
+          lastMeter = meter;
+          bool byFlag = B(NC(0xB16223CB7DA965F0ULL, (u64)player));            // _IS_SPECIAL_ABILITY_ACTIVE
+          bool byMeter = lastDrop && (int)(tde - lastDrop) < 600;
+          bool deRaw = aiming && !g_focus && S.deadEyeAny && (byFlag || byMeter);
           static bool deLogged = false;
-          if (deRaw != deLogged) { deLogged = deRaw; logLine(deRaw ? "Dead Eye: any target" : "Dead Eye over: normal targets"); }
+          if (deRaw != deLogged) {
+              deLogged = deRaw;
+              logLine(deRaw ? (byFlag ? "Dead Eye: any target (game flag)" : "Dead Eye: any target (meter draining)") : "Dead Eye over: normal targets");
+          }
           g_deadEye = deRaw || (aiming && g_focus); }
         if (!aiming) {
             // Letting go after a lock: the camera can be left tipped toward the ground (aim pitch carried into the
@@ -1054,8 +1066,9 @@ static void scriptMain() {
             bool curThreat = curHuman && IS_PED_IN_COMBAT(target, me);
             bool curThreatAny = target && IS_PED_IN_COMBAT(target, me);
             if (g_deadEye) {
-                // Dead Eye: no priorities - whatever is nearest your crosshair, and you move freely between targets
-                if (!target) target = bestP;
+                // Dead Eye: the first lock goes to an enemy (attacking you, then hostile) if one is in the circle,
+                // otherwise whatever is nearest your crosshair. After that you move freely onto anyone or anything.
+                if (!target) target = bestX ? bestX : (bestHP ? bestHP : bestP);
                 else if (bestP && bestP != target && curA > 1.0f && best < curA * 0.6f && dwellOk(bestP, GetTickCount())) {
                     logLine("Dead Eye: switched to the target under your crosshair"); target = bestP; badSince = 0;
                 }
@@ -1477,7 +1490,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.77 loaded");
+    logLine("NeckLock core 1.78 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1503,7 +1516,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.77 (single file) loaded");
+        logLine("NeckLock 1.78 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
