@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.76
+- Focus without a weapon: aiming empty-handed follows any person or animal you look at, to study pelts or watch people. The game's own prompts stay. Setting FocusWithoutWeapon.
+
 ## 1.75
 - In Dead Eye, locks on to anything you point at: calm people, any animal, horses. Nearest the crosshair wins, no priorities. Setting DeadEyeAnyTarget.
 

@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, bowLock, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -490,6 +490,7 @@ static void loadSettings() {
     S.horseAnimalPct = clampi((int)GetPrivateProfileIntA(s, "HorsebackAnimalAimPercent", 100, g_iniPath), 0, 100);
     S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
     S.deadEyeAny   = (int)GetPrivateProfileIntA(s, "DeadEyeAnyTarget", 1, g_iniPath);
+    S.focusUnarmed = (int)GetPrivateProfileIntA(s, "FocusWithoutWeapon", 1, g_iniPath);
     S.chargePct    = clampi((int)GetPrivateProfileIntA(s, "ChargingAnimalAimPercent", 60, g_iniPath), 0, 100);
     S.chargeDist   = clampi((int)GetPrivateProfileIntA(s, "ChargingAnimalDistance", 20, g_iniPath), 0, 100);
     S.headSettleMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHeadSettleMs", 350, g_iniPath), 0, 2000);
@@ -645,6 +646,12 @@ static bool holdingBow(int me) {
     static u64 w; w = 0;
     NC(0x3A87E44BB9A01D54ULL, (u64)me, (u64)&w, 0, 0, 0);
     return B(NC(0xC4DEC3CA8C365A5DULL, (u64)(u32)w));                         // IS_WEAPON_BOW
+}
+static bool g_focus = false;   // aiming with no weapon in hand: look at / study anyone or anything
+static bool holdingNothing(int me) {
+    static u64 w; w = 0;
+    NC(0x3A87E44BB9A01D54ULL, (u64)me, (u64)&w, 0, 0, 0);
+    return (u32)w == 0 || (u32)w == 0xA2719263u;                               // WEAPON_UNARMED
 }
 static bool holdingGunOrBow(int me) {
     static u64 w; w = 0;
@@ -899,11 +906,19 @@ static void scriptMain() {
         if (!IS_PLAYER_PLAYING(player) || IS_ENTITY_DEAD(me) || !IS_GAMEPLAY_CAM_RENDERING()) { target = 0; gameLockon(true); continue; }
         bool aiming = keyDown(S.aimKey);
         if (!aiming && S.padAim) for (int i = 0; i < S.nPadAim && !aiming; i++) aiming = CTRL_PRESSED(S.padAimHash[i]);
-        if (aiming && S.gunsOnly && !holdingGunOrBow(me)) aiming = false;
+        bool focusNow = false;
+        if (aiming && S.gunsOnly && !holdingGunOrBow(me)) {
+            // No weapon in hand: focus mode (FocusWithoutWeapon) - follow whatever you look at, to study a pelt or
+            // keep an eye on someone. Knives, lassos and throwables still get nothing.
+            if (S.focusUnarmed && holdingNothing(me)) focusNow = true; else aiming = false;
+        }
+        if (focusNow != g_focus) { g_focus = focusNow; logLine(focusNow ? "Focus (no weapon): any target" : "Focus over"); }
         if (aiming && !S.bowLock && holdingBow(me)) aiming = false;          // bows: free aim (LockWithBow=0)
         if (aiming && inMeleeOrGrapple(me)) aiming = false;
-        { bool de = aiming && S.deadEyeAny && B(NC(0xB16223CB7DA965F0ULL, (u64)player));   // _IS_SPECIAL_ABILITY_ACTIVE
-          if (de != g_deadEye) { g_deadEye = de; logLine(de ? "Dead Eye: any target" : "Dead Eye over: normal targets"); } }
+        { bool deRaw = aiming && !g_focus && S.deadEyeAny && B(NC(0xB16223CB7DA965F0ULL, (u64)player));   // _IS_SPECIAL_ABILITY_ACTIVE
+          static bool deLogged = false;
+          if (deRaw != deLogged) { deLogged = deRaw; logLine(deRaw ? "Dead Eye: any target" : "Dead Eye over: normal targets"); }
+          g_deadEye = deRaw || (aiming && g_focus); }
         if (!aiming) {
             // Letting go after a lock: the camera can be left tipped toward the ground (aim pitch carried into the
             // normal camera). Ease it back up toward level for a moment - unless you're moving the camera yourself.
@@ -1077,7 +1092,7 @@ static void scriptMain() {
             }
         }
         if (!target) { gameLockon(true); continue; }
-        gameLockon(!S.quietGameAssist);
+        gameLockon(g_focus || !S.quietGameAssist);   // focus: keep the game's own lock-on so its prompts and pelt stars show
 
         // Pull the camera onto the chosen bone (chest at long range: the neck is too small a target there)
         DWORD now = GetTickCount();
@@ -1451,7 +1466,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.75 loaded");
+    logLine("NeckLock core 1.76 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1477,7 +1492,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.75 (single file) loaded");
+        logLine("NeckLock 1.76 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
