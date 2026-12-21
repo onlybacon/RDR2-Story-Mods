@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.77
+- Focus without a weapon no longer shakes: once the game's own focus has the target, NeckLock stops pulling the camera.
+
 ## 1.76
 - Focus without a weapon: aiming empty-handed follows any person or animal you look at, to study pelts or watch people. The game's own prompts stay. Setting FocusWithoutWeapon.
 

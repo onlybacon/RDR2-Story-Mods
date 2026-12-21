@@ -1093,6 +1093,17 @@ static void scriptMain() {
         }
         if (!target) { gameLockon(true); continue; }
         gameLockon(g_focus || !S.quietGameAssist);   // focus: keep the game's own lock-on so its prompts and pelt stars show
+        // Focus (no weapon): once the game's own focus has latched on to someone (GET_PLAYER_TARGET_ENTITY), the game
+        // steers the camera itself - NeckLock pulling as well made the two fight and the view shook. Stay out then;
+        // NeckLock only brings the view onto a target the game hasn't picked up (far animals, people at range).
+        if (g_focus) {
+            int ge = 0;
+            if (B(NC(0xAE663DDD99C8A670ULL, (u64)player, (u64)&ge)) && ge) {
+                static int lastGe = 0;
+                if (ge != lastGe) { lastGe = ge; logLine("Focus: the game's own focus has it - NeckLock stays out"); }
+                continue;
+            }
+        }
 
         // Pull the camera onto the chosen bone (chest at long range: the neck is too small a target there)
         DWORD now = GetTickCount();
@@ -1466,7 +1477,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.76 loaded");
+    logLine("NeckLock core 1.77 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1492,7 +1503,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.76 (single file) loaded");
+        logLine("NeckLock 1.77 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {
