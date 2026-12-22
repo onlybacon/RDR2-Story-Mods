@@ -491,7 +491,7 @@ static void loadSettings() {
     S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
     S.deadEyeAny   = (int)GetPrivateProfileIntA(s, "DeadEyeAnyTarget", 1, g_iniPath);
     S.focusUnarmed = (int)GetPrivateProfileIntA(s, "FocusWithoutWeapon", 1, g_iniPath);
-    S.bobCancelPct = clampi((int)GetPrivateProfileIntA(s, "HorseBobCancelPercent", 60, g_iniPath), 0, 100);
+    S.bobCancelPct = clampi((int)GetPrivateProfileIntA(s, "HorseBobCancelPercent", 40, g_iniPath), 0, 100);
     S.steadyCm     = clampi((int)GetPrivateProfileIntA(s, "HorseSteadyZoneCm", 12, g_iniPath), 0, 60);
     S.squeezeAssist= (int)GetPrivateProfileIntA(s, "HorseTriggerSqueezeAssist", 1, g_iniPath);
     S.fastPct      = clampi((int)GetPrivateProfileIntA(s, "FastAnimalAimPercent", 60, g_iniPath), 0, 100);
@@ -1513,13 +1513,21 @@ static void scriptMain() {
         // Bounce cancel (horseback): undo the camera turn the horse's stride made since last frame. Only when you're
         // not touching the look stick (that's you aiming), and only small turns (a big one is a real camera move).
         { static float sumB = 0; static int nB = 0; static DWORD bLog = 0;
+          // 1.80 cancelled every camera turn it didn't make, left/right too. When the horse slowed or turned, the
+          // game's own camera follow counted as "bounce", got cancelled frame after frame, and the aim ran off
+          // sideways by metres (errors of 6-40 m at a walk). Now: up/down only, only the back-and-forth part of it
+          // (anything steady is the game's camera, not the stride), only at a trot or faster, only while on target.
+          static float meanP = 0;
+          float hsp2 = sqrtf_(myVel.x * myVel.x + myVel.y * myVel.y);
           if (riding && S.bobCancelPct > 0 && !flying) {
               float lx = CTRL_NORMAL(hLookLR), ly = CTRL_NORMAL(hLookUD);
-              float ax = extY < 0 ? -extY : extY, ap = extP < 0 ? -extP : extP;
-              if (lx * lx + ly * ly < 0.02f && ax < 1.5f && ap < 1.5f) {
+              float a = dt / (0.4f + dt); meanP += (extP - meanP) * a;
+              float hp = extP - meanP;
+              float ahp = hp < 0 ? -hp : hp;
+              if (lx * lx + ly * ly < 0.02f && hsp2 > 3.0f && ahp < 0.8f && errCmNow < 100.0f && !recoil) {
                   float g = (float)S.bobCancelPct / 100.0f;
-                  sy -= extY * g; sp -= extP * g;
-                  sumB += sqrtf_(extY * extY + extP * extP) / (dt > 0 ? dt : 0.016f); nB++;
+                  sp -= hp * g;
+                  sumB += ahp / (dt > 0 ? dt : 0.016f); nB++;
               }
               if (!bLog) bLog = now;
               if ((int)(now - bLog) > 3000) {
@@ -1527,7 +1535,7 @@ static void scriptMain() {
                   scat(m, " deg/s, trigger travel max ", 160); sint(m, (long long)(trigMax * 100), 160); scat(m, "%", 160);
                   logLine(m); sumB = 0; nB = 0; bLog = now; trigMax = 0;
               }
-          } else bLog = 0; }
+          } else { bLog = 0; meanP = 0; } }
         SET_CAM_REL_HEADING(CAM_REL_HEADING() + sy);
         SET_CAM_REL_PITCH(CAM_REL_PITCH() + sp);
         g_apY = sy; g_apP = sp;
@@ -1540,7 +1548,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.80 loaded");
+    logLine("NeckLock core 1.81 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1566,7 +1574,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.80 (single file) loaded");
+        logLine("NeckLock 1.81 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

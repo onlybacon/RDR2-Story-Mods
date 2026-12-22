@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.81
+- Fixed: horseback bounce cancel made the aim run off sideways when the horse slowed or turned. It now cancels only the up-down stride rocking, at a trot or faster (default 40%).
+
 ## 1.80
 - Horseback: cancels the camera rocking from the horse's stride as it happens (HorseBobCancelPercent).
 - Horseback: steady zone, no small twitchy corrections near the aim point (HorseSteadyZoneCm).
