@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed, fastPct, fastSpeed;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed, fastPct, fastSpeed, bobCancelPct, steadyCm, squeezeAssist;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, bowLock, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -491,6 +491,9 @@ static void loadSettings() {
     S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
     S.deadEyeAny   = (int)GetPrivateProfileIntA(s, "DeadEyeAnyTarget", 1, g_iniPath);
     S.focusUnarmed = (int)GetPrivateProfileIntA(s, "FocusWithoutWeapon", 1, g_iniPath);
+    S.bobCancelPct = clampi((int)GetPrivateProfileIntA(s, "HorseBobCancelPercent", 60, g_iniPath), 0, 100);
+    S.steadyCm     = clampi((int)GetPrivateProfileIntA(s, "HorseSteadyZoneCm", 12, g_iniPath), 0, 60);
+    S.squeezeAssist= (int)GetPrivateProfileIntA(s, "HorseTriggerSqueezeAssist", 1, g_iniPath);
     S.fastPct      = clampi((int)GetPrivateProfileIntA(s, "FastAnimalAimPercent", 60, g_iniPath), 0, 100);
     S.fastSpeed    = clampi((int)GetPrivateProfileIntA(s, "FastAnimalSpeed", 7, g_iniPath), 0, 30);
     S.chargePct    = clampi((int)GetPrivateProfileIntA(s, "ChargingAnimalAimPercent", 60, g_iniPath), 0, 100);
@@ -951,6 +954,12 @@ static void scriptMain() {
         V3 myPos = COORDS(me);
         V3 cam = CAM_COORD();
         V3 rot = CAM_ROT();
+        // Camera turn since last frame that NeckLock didn't make (the horse's stride rocking the camera, the game's
+        // own camera follow). Used on horseback to cancel the bounce as it happens instead of chasing it afterwards.
+        static float g_prY = 0, g_prP = 0, g_apY = 0, g_apP = 0; static bool g_prOk = false;
+        float extY = 0, extP = 0;
+        if (g_prOk) { extY = wrap180(rot.z - g_prY) - g_apY; extP = (rot.x - g_prP) - g_apP; }
+        g_prY = rot.z; g_prP = rot.x; g_prOk = true; g_apY = g_apP = 0;
 
         // Keep the current target. Dead / gone = drop at once. Briefly hidden (grass, trees, a herd walking
         // in front) or briefly off the crosshair = keep it for StickyTargetMs, so it doesn't hop between animals.
@@ -1449,7 +1458,17 @@ static void scriptMain() {
         // 1.63 eased in anywhere inside the gentle zone - for people that's 2 deg (a metre at 30 m), so after each
         // kick the aim crept back down too slowly and the next quick shot went high. Ease in only within ~15 cm.
         float errCmNow = err * 0.017453f * dist * 100.0f;
-        if (!recoil || errCmNow < 15.0f) {
+        // Trigger squeeze (controller): the trigger's travel is read before it fires. While you squeeze on horseback,
+        // the soft zones are dropped and the pull is at full strength, so the crosshair is ON the target when the shot goes.
+        float trig = CTRL_NORMAL(hAttack); if (trig < 0) trig = -trig;
+        bool squeezing = riding && S.squeezeAssist && trig > 0.05f && !recoil;
+        static float trigMax = 0; if (riding && trig > trigMax) trigMax = trig;
+        if (squeezing) { k = pull * dt * 60.0f * 2.5f; if (k > 1.0f) k = 1.0f; }
+        // Steady zone (horseback): inside HorseSteadyZoneCm the pull fades to nothing, so the crosshair stops
+        // twitching after every stride; the bounce itself is cancelled below.
+        else if (riding && S.steadyCm > 0 && !recoil && errCmNow < (float)S.steadyCm) { float t = errCmNow / (float)S.steadyCm; k *= t * t; }
+        if (squeezing) { /* full pull */ }
+        else if (!recoil || errCmNow < 15.0f) {
           float ng = isHuman ? S.nearGain : (flying ? (float)S.birdNearPct / 100.0f : (float)S.animalNearPct / 100.0f);
           if (err < nz) { float t = err / nz; k *= ng + (1.0f - ng) * t; }
           // Soft hold: inside HoldZone the correction fades further (no on/off hopping)
@@ -1491,8 +1510,27 @@ static void scriptMain() {
         // it too, so the aim trailed running animals by 40-70 cm while you rode fast.
         { int fp = riding ? S.followHorsePct : S.followPct;
           if (!snake && !flying && fp > 0) { float g = (float)fp / 100.0f; sy += ffy * g; sp += ffp * g; } }
+        // Bounce cancel (horseback): undo the camera turn the horse's stride made since last frame. Only when you're
+        // not touching the look stick (that's you aiming), and only small turns (a big one is a real camera move).
+        { static float sumB = 0; static int nB = 0; static DWORD bLog = 0;
+          if (riding && S.bobCancelPct > 0 && !flying) {
+              float lx = CTRL_NORMAL(hLookLR), ly = CTRL_NORMAL(hLookUD);
+              float ax = extY < 0 ? -extY : extY, ap = extP < 0 ? -extP : extP;
+              if (lx * lx + ly * ly < 0.02f && ax < 1.5f && ap < 1.5f) {
+                  float g = (float)S.bobCancelPct / 100.0f;
+                  sy -= extY * g; sp -= extP * g;
+                  sumB += sqrtf_(extY * extY + extP * extP) / (dt > 0 ? dt : 0.016f); nB++;
+              }
+              if (!bLog) bLog = now;
+              if ((int)(now - bLog) > 3000) {
+                  char m[160]; m[0] = 0; scat(m, "HorseBob: cancelled avg ", 160); sint(m, nB ? (long long)(sumB / nB) : 0, 160);
+                  scat(m, " deg/s, trigger travel max ", 160); sint(m, (long long)(trigMax * 100), 160); scat(m, "%", 160);
+                  logLine(m); sumB = 0; nB = 0; bLog = now; trigMax = 0;
+              }
+          } else bLog = 0; }
         SET_CAM_REL_HEADING(CAM_REL_HEADING() + sy);
         SET_CAM_REL_PITCH(CAM_REL_PITCH() + sp);
+        g_apY = sy; g_apP = sp;
     }
 }
 
@@ -1502,7 +1540,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.79 loaded");
+    logLine("NeckLock core 1.80 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1528,7 +1566,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.79 (single file) loaded");
+        logLine("NeckLock 1.80 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

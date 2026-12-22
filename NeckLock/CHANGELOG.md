@@ -2,6 +2,11 @@
 
 Short summaries of each update. Newest first.
 
+## 1.80
+- Horseback: cancels the camera rocking from the horse's stride as it happens (HorseBobCancelPercent).
+- Horseback: steady zone, no small twitchy corrections near the aim point (HorseSteadyZoneCm).
+- Horseback: squeezing the controller trigger pulls the crosshair fully onto the target before the shot (HorseTriggerSqueezeAssist).
+
 ## 1.79
 - Running animals (over 7 m/s) are aimed between neck and chest instead of the bobbing head. Settings FastAnimalAimPercent, FastAnimalSpeed.
 - No body-part steps while the target is running, so tracking it with the stick doesn't move the aim.
