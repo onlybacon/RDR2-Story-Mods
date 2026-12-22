@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed, fastPct, fastSpeed;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, bowLock, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -491,6 +491,8 @@ static void loadSettings() {
     S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
     S.deadEyeAny   = (int)GetPrivateProfileIntA(s, "DeadEyeAnyTarget", 1, g_iniPath);
     S.focusUnarmed = (int)GetPrivateProfileIntA(s, "FocusWithoutWeapon", 1, g_iniPath);
+    S.fastPct      = clampi((int)GetPrivateProfileIntA(s, "FastAnimalAimPercent", 60, g_iniPath), 0, 100);
+    S.fastSpeed    = clampi((int)GetPrivateProfileIntA(s, "FastAnimalSpeed", 7, g_iniPath), 0, 30);
     S.chargePct    = clampi((int)GetPrivateProfileIntA(s, "ChargingAnimalAimPercent", 60, g_iniPath), 0, 100);
     S.chargeDist   = clampi((int)GetPrivateProfileIntA(s, "ChargingAnimalDistance", 20, g_iniPath), 0, 100);
     S.headSettleMs = clampi((int)GetPrivateProfileIntA(s, "AnimalHeadSettleMs", 350, g_iniPath), 0, 2000);
@@ -647,6 +649,7 @@ static bool holdingBow(int me) {
     NC(0x3A87E44BB9A01D54ULL, (u64)me, (u64)&w, 0, 0, 0);
     return B(NC(0xC4DEC3CA8C365A5DULL, (u64)(u32)w));                         // IS_WEAPON_BOW
 }
+static float GET_ENTITY_SPEED(int e) { return Fl(NC(0xFB6BA510A533DF81ULL, (u64)e)); }
 static bool g_focus = false;   // aiming with no weapon in hand: look at / study anyone or anything
 static bool holdingNothing(int me) {
     static u64 w; w = 0;
@@ -1144,7 +1147,9 @@ static void scriptMain() {
         static int stepTarget = 0, stepPart = -1; static float stepFrac = -1.0f;
         static DWORD flickAt = 0; static bool flickDone = false;
         if (target != stepTarget) { stepTarget = target; stepPart = -1; stepFrac = -1.0f; }
-        if (S.stepHitboxes && !snake && !flying) {
+        // While the target is running, stick movement is you tracking it, not a flick to pick a body part
+        float tgtRun = GET_ENTITY_SPEED(target);
+        if (S.stepHitboxes && !snake && !flying && (isHuman || tgtRun < 5.0f)) {
             float lx = CTRL_NORMAL(hLookLR), ly = CTRL_NORMAL(hLookUD);
             if (S.stepInvertY) ly = -ly;
             float ax = lx < 0 ? -lx : lx, ay = ly < 0 ? -ly : ly;
@@ -1228,8 +1233,15 @@ static void scriptMain() {
         // and follow it directly - a much bigger target that's still in front of the body.
         bool charging = !isHuman && !snake && !flying && S.chargeDist > 0 && S.chargePct < 100 && stepFrac < 0
                         && dist < (float)S.chargeDist && IS_PED_IN_COMBAT(target, me);
-        bool upperBody = !isHuman && !snake && !flying && ((S.horseAnimalPct < 100 && IS_PED_ON_MOUNT(me)) || stepFrac >= 0 || charging);
-        float offScale = stepFrac >= 0 ? stepFrac : (charging ? (float)S.chargePct / 100.0f : (upperBody ? (float)S.horseAnimalPct / 100.0f : 1.0f));
+        // A fleeing animal at a run (pronghorn, deer): its head bobs with every stride, and shots aimed at it went
+        // 35-90 cm low. Aim between head and chest (FastAnimalAimPercent) while it runs faster than FastAnimalSpeed.
+        static bool fastRun = false;
+        { float sp = GET_ENTITY_SPEED(target); bool can = !isHuman && !snake && !flying && !charging && S.fastSpeed > 0 && S.fastPct < 100;
+          if (!can) fastRun = false; else if (!fastRun && sp > (float)S.fastSpeed) fastRun = true; else if (fastRun && sp < (float)S.fastSpeed - 2.0f) fastRun = false; }
+        bool upperBody = !isHuman && !snake && !flying && ((S.horseAnimalPct < 100 && IS_PED_ON_MOUNT(me)) || stepFrac >= 0 || charging || fastRun);
+        float offScale = stepFrac >= 0 ? stepFrac : (charging ? (float)S.chargePct / 100.0f
+                       : (IS_PED_ON_MOUNT(me) && S.horseAnimalPct < 100) ? (float)S.horseAnimalPct / 100.0f
+                       : fastRun ? (float)S.fastPct / 100.0f : 1.0f);
         if (charging) bone = "charging-upper-body";
         if (!isHuman && !snake && !flying && (upperBody || (S.headSettleMs > 0 && !isSmallAnimal(target)))) {
             V3 body = COORDS(target);
@@ -1490,7 +1502,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.78 loaded");
+    logLine("NeckLock core 1.79 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1516,7 +1528,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.78 (single file) loaded");
+        logLine("NeckLock 1.79 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

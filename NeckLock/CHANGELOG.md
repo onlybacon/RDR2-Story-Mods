@@ -2,6 +2,10 @@
 
 Short summaries of each update. Newest first.
 
+## 1.79
+- Running animals (over 7 m/s) are aimed between neck and chest instead of the bobbing head. Settings FastAnimalAimPercent, FastAnimalSpeed.
+- No body-part steps while the target is running, so tracking it with the stick doesn't move the aim.
+
 ## 1.78
 - Dead Eye: first lock goes to an enemy, then you can switch to anyone. Dead Eye is also detected from the draining meter (the game flag alone missed it).
 
