@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed, fastPct, fastSpeed, bobCancelPct, steadyCm, squeezeAssist, exactAim;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed, fastPct, fastSpeed, bobCancelPct, steadyCm, squeezeAssist, exactAim, stepOnHorse;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, bowLock, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -492,6 +492,7 @@ static void loadSettings() {
     S.deadEyeAny   = (int)GetPrivateProfileIntA(s, "DeadEyeAnyTarget", 1, g_iniPath);
     S.focusUnarmed = (int)GetPrivateProfileIntA(s, "FocusWithoutWeapon", 1, g_iniPath);
     S.exactAim     = (int)GetPrivateProfileIntA(s, "ExactAim", 0, g_iniPath);
+    S.stepOnHorse  = (int)GetPrivateProfileIntA(s, "StepOnHorseback", 0, g_iniPath);
     S.bobCancelPct = clampi((int)GetPrivateProfileIntA(s, "HorseBobCancelPercent", 40, g_iniPath), 0, 100);
     S.steadyCm     = clampi((int)GetPrivateProfileIntA(s, "HorseSteadyZoneCm", 12, g_iniPath), 0, 60);
     S.squeezeAssist= (int)GetPrivateProfileIntA(s, "HorseTriggerSqueezeAssist", 1, g_iniPath);
@@ -1159,7 +1160,9 @@ static void scriptMain() {
         if (target != stepTarget) { stepTarget = target; stepPart = -1; stepFrac = -1.0f; }
         // While the target is running, stick movement is you tracking it, not a flick to pick a body part
         float tgtRun = GET_ENTITY_SPEED(target);
-        if (S.stepHitboxes && !snake && !flying && (isHuman || tgtRun < 5.0f)) {
+        // Horseback: steering and steadying the aim from the saddle kept reading as flicks - in one gunfight the aim
+        // hopped shoulder to shoulder 4 times in 2 s and ended up metres off. No steps there unless StepOnHorseback=1.
+        if (S.stepHitboxes && !snake && !flying && (isHuman || tgtRun < 5.0f) && (S.stepOnHorse || !IS_PED_ON_MOUNT(me))) {
             float lx = CTRL_NORMAL(hLookLR), ly = CTRL_NORMAL(hLookUD);
             if (S.stepInvertY) ly = -ly;
             float ax = lx < 0 ? -lx : lx, ay = ly < 0 ? -ly : ly;
@@ -1567,7 +1570,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.85 loaded");
+    logLine("NeckLock core 1.86 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1593,7 +1596,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.85 (single file) loaded");
+        logLine("NeckLock 1.86 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

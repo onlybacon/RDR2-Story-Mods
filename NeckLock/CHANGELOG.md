@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.86
+- No body-part steps on horseback: steering from the saddle read as flicks and hopped the aim between shoulders. Setting StepOnHorseback.
+
 ## 1.85
 - Horseback: follow-through eases off for close targets and when aiming steeply down, so the aim no longer runs ahead of animals below you.
 
