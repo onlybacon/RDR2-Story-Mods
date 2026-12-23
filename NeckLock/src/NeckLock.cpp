@@ -213,7 +213,7 @@ struct Settings {
     int aimAt, smoothness, fov, maxDist, humans, animals, visibleOnly, showMsg;
     int farAimAt, farDist, rampMs, animalAimAt, smoothMs, hostileOnly;
     float deadzone, maxTurn, lead, holdZone, nearZone, nearGain;
-    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed, fastPct, fastSpeed, bobCancelPct, steadyCm, squeezeAssist;
+    int recoilMs, animalNearCm, animalInfo, smallNoOffset, birdHorseLeadMs, noHorses, birdFootLeadMs, animalNearHorseCm, levelAfterLock, holdHorsePct, smallPenaltyPct, stickSwitch, smallBody, smallSmoothMs, birdBody, animalHorseLeadMs, mixHoldMs, animalMaxLeadCm, headSettleMs, horseAnimalPct, horseKeepNudge, stepHitboxes, stepInvertY, stepHoldMs, chargePct, chargeDist, deadEyeAny, focusUnarmed, fastPct, fastSpeed, bobCancelPct, steadyCm, squeezeAssist, exactAim;
     int telemetry, birdMode, birdSmoothMs, birdNearPct, armedRule, animalHeightCm, horseSteerMs, followHorsePct, nudgeOnHorse, nudgeDelayMs, latencyMs, arrowSpeed, arrowDropPct, nudge, nudgeHoldMs, nudgeReturnMs, nudgeThreshPct, nudgeMaxCm, followPct, quietGameAssist, snakeMode, snakeSmoothMs, minHumanDist, stickyMs, gunsOnly, bowLock, heightCm, holdPct, animalSmoothMs, animalNearPct, farSmoothMs, leadFadeM;
 };
 static bool g_telOn = true;
@@ -491,6 +491,7 @@ static void loadSettings() {
     S.horseKeepNudge = (int)GetPrivateProfileIntA(s, "HorsebackKeepAdjustment", 0, g_iniPath);
     S.deadEyeAny   = (int)GetPrivateProfileIntA(s, "DeadEyeAnyTarget", 1, g_iniPath);
     S.focusUnarmed = (int)GetPrivateProfileIntA(s, "FocusWithoutWeapon", 1, g_iniPath);
+    S.exactAim     = (int)GetPrivateProfileIntA(s, "ExactAim", 0, g_iniPath);
     S.bobCancelPct = clampi((int)GetPrivateProfileIntA(s, "HorseBobCancelPercent", 40, g_iniPath), 0, 100);
     S.steadyCm     = clampi((int)GetPrivateProfileIntA(s, "HorseSteadyZoneCm", 12, g_iniPath), 0, 60);
     S.squeezeAssist= (int)GetPrivateProfileIntA(s, "HorseTriggerSqueezeAssist", 1, g_iniPath);
@@ -1331,6 +1332,9 @@ static void scriptMain() {
         if (arrowT > 0) aim.z += 0.5f * 9.81f * arrowT * arrowT * (float)S.arrowDropPct / 100.0f;
 
         if (settleHead) { aim.x += fOff.x * offScale; aim.y += fOff.y * offScale; aim.z += fOff.z * offScale; }
+        // ExactAim: aim at exactly where the point is this frame - no leading ahead, no smoothing lag behind,
+        // no up/down correction for speed or arrow drop. (The camera's own pull and follow-through still apply.)
+        if (S.exactAim) aim = settleHead ? headPt : pt;
         float ey, ep; angleTo(cam, rot, aim, &ey, &ep);
         {   // telemetry: crosshair vs the target's real aim point (where a bullet fired now would go)
             V3 truePt = settleHead ? headPt : pt;
@@ -1548,7 +1552,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.81 loaded");
+    logLine("NeckLock core 1.82 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1574,7 +1578,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.81 (single file) loaded");
+        logLine("NeckLock 1.82 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

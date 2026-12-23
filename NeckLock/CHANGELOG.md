@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.82
+- New ExactAim setting: aims at exactly where the target point is this frame, with no lead, no smoothing lag and no up/down correction.
+
 ## 1.81
 - Fixed: horseback bounce cancel made the aim run off sideways when the horse slowed or turned. It now cancels only the up-down stride rocking, at a trot or faster (default 40%).
 
