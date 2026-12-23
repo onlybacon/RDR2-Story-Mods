@@ -1517,7 +1517,18 @@ static void scriptMain() {
         // Follow-through (keeping pace with a moving target) goes on AFTER the horseback softening: 1.68 softened
         // it too, so the aim trailed running animals by 40-70 cm while you rode fast.
         { int fp = riding ? S.followHorsePct : S.followPct;
-          if (!snake && !flying && fp > 0) { float g = (float)fp / 100.0f; sy += ffy * g; sp += ffp * g; } }
+          if (!snake && !flying && fp > 0) { float g = (float)fp / 100.0f;
+            // Horseback, target close and/or below you (wolves circling the horse, shooting down a slope): seen from
+            // the saddle it sweeps across the view far faster, and the follow-through (which runs a moment behind)
+            // kept turning after the target slowed or turned - the aim ran AHEAD of it (40-80 cm at 7-20 m, camera
+            // pitched down 25-55 degrees). Ease follow-through off up close and when looking steeply down.
+            if (riding) {
+                float fc = dist < 20.0f ? 0.4f + 0.6f * (dist - 5.0f) / 15.0f : 1.0f; if (fc < 0.4f) fc = 0.4f;
+                float dn = -rot.x;                                             // degrees below level
+                float fpch = dn > 15.0f ? 1.0f - 0.5f * (dn - 15.0f) / 35.0f : 1.0f; if (fpch < 0.5f) fpch = 0.5f;
+                g *= fc * fpch;
+            }
+            sy += ffy * g; sp += ffp * g; } }
         // Bounce cancel (horseback): undo the camera turn the horse's stride made since last frame. Only when you're
         // not touching the look stick (that's you aiming), and only small turns (a big one is a real camera move).
         { static float sumB = 0; static int nB = 0; static DWORD bLog = 0;
@@ -1556,7 +1567,7 @@ static void __stdcall coreFiberProc(void*) { scriptMain(); for (;;) SwitchToFibe
 static void* currentFiber() { void* f; __asm__ volatile("movq %%gs:0x20, %0" : "=r"(f)); return f; }
 extern "C" __declspec(dllexport) int core_init(const char* logPath, const char* iniPath) {
     scpy(g_logPath, logPath, 520); scpy(g_iniPath, iniPath, 520);
-    logLine("NeckLock core 1.84 loaded");
+    logLine("NeckLock core 1.85 loaded");
     if (!resolveScriptHook()) return 0;
     g_coreFiber = CreateFiber(512 * 1024, coreFiberProc, 0);
     return g_coreFiber != 0;
@@ -1582,7 +1593,7 @@ extern "C" BOOL DllMain(HMODULE self, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(self);
         setupPaths(self);
-        logLine("NeckLock 1.84 (single file) loaded");
+        logLine("NeckLock 1.85 (single file) loaded");
         if (resolveScriptHook()) sh_scriptRegister(self, scriptMain);
         else logLine("ERROR: could not hook into ScriptHookRDR2 - mod inactive");
     } else if (reason == DLL_PROCESS_DETACH) {

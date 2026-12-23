@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.85
+- Horseback: follow-through eases off for close targets and when aiming steeply down, so the aim no longer runs ahead of animals below you.
+
 ## 1.84
 - ExactAim no longer applies on horseback: the raw head point shook the camera and trailed 1.5-2 m to the side at a gallop.
 
