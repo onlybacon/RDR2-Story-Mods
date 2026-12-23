@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.87
+- From horseback, small animals are aimed at the middle of the body: their head is smaller than the gun's spread in the saddle. Setting SmallAnimalBodyOnHorseback.
+
 ## 1.86
 - No body-part steps on horseback: steering from the saddle read as flicks and hopped the aim between shoulders. Setting StepOnHorseback.
 
