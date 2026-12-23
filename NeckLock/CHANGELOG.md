@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.83
+- ExactAim leaves flying birds, snakes and small animals on their own tuning (bird lead, small-animal smoothing, snake handling).
+
 ## 1.82
 - New ExactAim setting: aims at exactly where the target point is this frame, with no lead, no smoothing lag and no up/down correction.
 
