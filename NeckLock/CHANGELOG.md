@@ -2,6 +2,9 @@
 
 Short summaries of each update. Newest first.
 
+## 1.84
+- ExactAim no longer applies on horseback: the raw head point shook the camera and trailed 1.5-2 m to the side at a gallop.
+
 ## 1.83
 - ExactAim leaves flying birds, snakes and small animals on their own tuning (bird lead, small-animal smoothing, snake handling).
 
