@@ -2,6 +2,10 @@
 
 Short summaries of each update. Newest first.
 
+## 1.88
+- Charging and running-animal aim shifts now apply only on horseback; on foot it stays on the head.
+- Separate horseback height offsets: HorseAimHeightOffsetCm, HorseAnimalAimHeightOffsetCm.
+
 ## 1.87
 - From horseback, small animals are aimed at the middle of the body: their head is smaller than the gun's spread in the saddle. Setting SmallAnimalBodyOnHorseback.
 
